@@ -43,11 +43,6 @@ class GPTController extends Controller {
             'action_name' => $actionName,
             'success' => !$this->getResponse()->isError(),
         ]);
-
-        // Authenticate
-        if (!GPTKeyAuthenticator::authenticate($request)) {
-            return $this->httpError(401, 'Unauthorized GPT access. Missing or invalid API key.');
-        }
     }
 
     /**
@@ -65,14 +60,14 @@ class GPTController extends Controller {
 
         foreach (GPTActionRegistry::manifest() as $action) {
             $actionName = $action['name'] ?? 'UnnamedAction';
-            $params = [];
+            $parameters = [];
 
-            if (isset($action['params']) && is_array($action['params'])) {
-                foreach ($action['params'] as $paramName => $paramSpec) {
-                    $params[] = [
+            if (isset($action['parameters']) && is_array($action['parameters'])) {
+                foreach ($action['parameters'] as $paramName => $paramSpec) {
+                    $parameters[] = [
                         'name' => $paramName,
                         'in' => 'query',
-                        'required' => true,
+                        'required' => $paramSpec['required'],
                         'schema' => ['type' => $paramSpec['type'] ?? 'string'],
                         'description' => $paramSpec['description'] ?? '',
                     ];
@@ -83,7 +78,7 @@ class GPTController extends Controller {
                 'get' => [
                     'summary' => $action['description'] ?? '',
                     'operationId' => $actionName,
-                    'params' => $params,
+                    'parameters' => $parameters,
                     'responses' => [
                         '200' => [
                             'description' => 'Success',
@@ -132,6 +127,11 @@ class GPTController extends Controller {
      * Example: /gpt/action/SearchPeople?Query=Ali
      */
     public function action(HTTPRequest $request): HTTPResponse {
+        // Authenticate
+        if (!GPTKeyAuthenticator::authenticate($request)) {
+            return $this->httpError(401, 'Unauthorized GPT access. Missing or invalid API key.');
+        }
+
         $actionName = $request->param('ActionName');
 
         if (!$actionName) {

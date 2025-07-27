@@ -52,12 +52,12 @@ namespace MyApp\GPTActions;
 use Exception;
 
 class GetEntityByIDAction {
-    public static function run(array $params) {
-        if (!isset($params['EntityID'])) {
+    public static function run(array $parameters) {
+        if (!isset($parameters['EntityID'])) {
             throw new Exception("Missing parameter: EntityID");
         }
         
-        $entity = MyEntity::get_by_id($params['EntityID']);
+        $entity = MyEntity::get_by_id($parameters['EntityID']);
 
         return [
             'ID' => $entity->ID,
@@ -70,7 +70,7 @@ class GetEntityByIDAction {
         return [
             'name' => 'GetEntityByID',
             'description' => 'Retrieve an entity by its unique ID.',
-            'params' => [
+            'parameters' => [
                 'EntityID' => [
                     'type' => 'integer',
                     'required' => true,
