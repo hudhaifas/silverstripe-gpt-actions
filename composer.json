@@ -1,0 +1,26 @@
+{
+    "name": "hudhaifas/silverstripe-gpt-actions",
+    "description": "Expose secure server-side actions to ChatGPT via OpenAPI and expirable API keys.",
+    "type": "silverstripe-vendormodule",
+    "homepage": "https://github.com/hudhaifas/silverstripe-gpt-actions",
+    "keywords": ["silverstripe", "chatgpt", "gpt", "openai", "genai", "bot"],
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Hudhaifa Shatnawi",
+            "email": "me@hudhaifa.com"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/hudhaifas/silverstripe-gpt-actions/issues"
+    },
+    "require": {
+        "silverstripe/framework": "^5",
+        "silverstripe/cms": "^5"
+    },
+    "autoload": {
+        "psr-4": {
+            "GptActions\\": "src/"
+        }
+    }
+}

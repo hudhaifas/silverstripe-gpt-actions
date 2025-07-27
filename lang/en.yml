@@ -1,0 +1,14 @@
+en:
+  GptActions:
+    TITLE_LABEL: "Title"
+    KEY_LABEL: "API Key"
+    IS_ACTIVE_LABEL: "Is Active"
+    EXPIRES_AT_LABEL: "Expires At"
+
+    GPT_ACTION_SETTINGS: "GPT Action Settings"
+    GPT_ACTION_TITLE: "GPT Action Title"
+    GPT_ACTION_DESCRIPTION: "GPT Action Description"
+
+    GPT_ANALYTICS_SETTINGS: "GPT Analytics Settings"
+    GA4_MEASUREMENT_ID: "GA4 Measurement ID"
+    GA4_API_SECRET: "GA4 API Secret"

@@ -1,0 +1,159 @@
+<?php
+
+namespace GptActions\Controller;
+
+use Exception;
+
+use GptActions\Security\GPTKeyAuthenticator;
+use GptActions\Util\GPTActionRegistry;
+use GptActions\Util\GPTAnalytics;
+
+use SilverStripe\Control\Controller;
+use SilverStripe\Control\Director;
+use SilverStripe\Control\HTTPRequest;
+use SilverStripe\Control\HTTPResponse;
+use SilverStripe\Core\Environment;
+use SilverStripe\SiteConfig\SiteConfig;
+
+/**
+ * GPTController exposes endpoints for use in Custom GPT integrations via OpenAPI.
+ *
+ * Supported routes:
+ * - GET /gpt/openapi: Returns the OpenAPI spec for available GPT actions
+ * - GET /gpt/action/{ActionName}: Executes the registered GPT action
+ */
+class GPTController extends Controller {
+    private static $allowed_actions = [
+        'openapi',
+        'action',
+    ];
+
+    private static $url_handlers = [
+        'action/$ActionName!' => 'action',
+    ];
+
+    public function init() {
+        parent::init();
+
+        $request = $this->getRequest();
+        $actionName = $request->param('ActionName') ?? 'unknown';
+
+        // Track all requests including unauthorized ones
+        GPTAnalytics::trackEventOnShutdown('gpt_action_called', [
+            'action_name' => $actionName,
+            'success' => !$this->getResponse()->isError(),
+        ]);
+
+        // Authenticate
+        if (!GPTKeyAuthenticator::authenticate($request)) {
+            return $this->httpError(401, 'Unauthorized GPT access. Missing or invalid API key.');
+        }
+    }
+
+    /**
+     * Returns an OpenAPI 3.1-compliant JSON schema describing all available GPT actions.
+     *
+     * This endpoint is used by the ChatGPT interface to dynamically understand what actions
+     * it can invoke, their required parameters, and response structures.
+     *
+     * Example URL: /gpt/openapi
+     *
+     * @return HTTPResponse
+     */
+    public function openapi(): HTTPResponse {
+        $paths = [];
+
+        foreach (GPTActionRegistry::manifest() as $action) {
+            $actionName = $action['name'] ?? 'UnnamedAction';
+            $params = [];
+
+            if (isset($action['params']) && is_array($action['params'])) {
+                foreach ($action['params'] as $paramName => $paramSpec) {
+                    $params[] = [
+                        'name' => $paramName,
+                        'in' => 'query',
+                        'required' => true,
+                        'schema' => ['type' => $paramSpec['type'] ?? 'string'],
+                        'description' => $paramSpec['description'] ?? '',
+                    ];
+                }
+            }
+
+            $paths["/gpt/action/{$actionName}"] = [
+                'get' => [
+                    'summary' => $action['description'] ?? '',
+                    'operationId' => $actionName,
+                    'params' => $params,
+                    'responses' => [
+                        '200' => [
+                            'description' => 'Success',
+                            'content' => [
+                                'application/json' => [
+                                    'schema' => [
+                                        'type' => 'object',
+                                        'properties' => [
+                                            'result' => [
+                                                'type' => 'object'
+                                            ]
+                                        ]
+                                    ]
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ];
+        }
+
+        $config = SiteConfig::current_site_config();
+        $baseUrl = Environment::getEnv('SS_BASE_URL') ?: Director::absoluteBaseURL();
+
+        $openapi = [
+            'openapi' => '3.1.0',
+            'info' => [
+                'title' => $config->GPTActionTitle ?? 'SilverStripe GPT Actions',
+                'description' => $config->GPTActionDescription ?? 'SilverStripe actions API for custom GPT.',
+                'version' => '1.0.0',
+            ],
+            'servers' => [
+                ['url' => rtrim($baseUrl, '/')],
+            ],
+            'paths' => $paths,
+        ];
+
+        return HTTPResponse::create(json_encode($openapi, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT))
+            ->addHeader('Content-Type', 'application/json');
+    }
+
+    /**
+     * Executes a registered GPT Action via query parameters.
+     * Called by ChatGPT when invoking a defined action.
+     *
+     * Example: /gpt/action/SearchPeople?Query=Ali
+     */
+    public function action(HTTPRequest $request): HTTPResponse {
+        $actionName = $request->param('ActionName');
+
+        if (!$actionName) {
+            return $this->httpError(400, 'Action name missing in URL.');
+        }
+
+        $queryParams = $request->getVars();
+
+        try {
+            $result = GPTActionRegistry::call($actionName, $queryParams);
+
+            return HTTPResponse::create(json_encode(['result' => $result]))
+                ->addHeader('Content-Type', 'application/json');
+        } catch (Exception $e) {
+            return HTTPResponse::create(json_encode([
+                'error' => [
+                    'code' => -32000,
+                    'message' => $e->getMessage()
+                ]
+            ]))
+                ->addHeader('Content-Type', 'application/json')
+                ->setStatusCode(500);
+        }
+    }
+}

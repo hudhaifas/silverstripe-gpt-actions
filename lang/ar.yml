@@ -1,0 +1,14 @@
+ar:
+  GptActions:
+    TITLE_LABEL: "العنوان"
+    KEY_LABEL: "رمز الوصول البرمجي"
+    IS_ACTIVE_LABEL: "مُفعل؟"
+    EXPIRES_AT_LABEL: "تاريخ الانتهاء"
+
+    GPT_ACTION_SETTINGS: "إعدادات إجراءات GPT"
+    GPT_ACTION_TITLE: "عنوان إجراءات GPT"
+    GPT_ACTION_DESCRIPTION: "وصف إجراءات GPT"
+
+    GPT_ANALYTICS_SETTINGS: "إعدادات تحليلات GPT"
+    GA4_MEASUREMENT_ID: "معرّف القياس في GA4"
+    GA4_API_SECRET: "الرمز السري لواجهة GA4"

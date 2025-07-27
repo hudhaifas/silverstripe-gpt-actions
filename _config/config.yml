@@ -1,0 +1,7 @@
+---
+Name: gpt-configs
+---
+
+SilverStripe\SiteConfig\SiteConfig:
+  extensions:
+    - GptActions\Extension\GPTSiteConfigExtension
