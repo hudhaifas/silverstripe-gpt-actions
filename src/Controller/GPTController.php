@@ -57,20 +57,38 @@ class GPTController extends Controller {
      */
     public function openapi(): HTTPResponse {
         $paths = [];
+        $components = [
+            'schemas' => []
+        ];
 
         foreach (GPTActionRegistry::manifest() as $action) {
             $actionName = $action['name'] ?? 'UnnamedAction';
             $parameters = [];
 
+            // Build query parameters
             if (isset($action['parameters']) && is_array($action['parameters'])) {
                 foreach ($action['parameters'] as $paramName => $paramSpec) {
                     $parameters[] = [
                         'name' => $paramName,
                         'in' => 'query',
-                        'required' => $paramSpec['required'],
+                        'required' => (bool)($paramSpec['required'] ?? false),
                         'schema' => ['type' => $paramSpec['type'] ?? 'string'],
                         'description' => $paramSpec['description'] ?? '',
                     ];
+                }
+            }
+
+            // Read response schema from action (fallback to generic)
+            $responseSchema = $action['response'] ?? [
+                'type' => 'object',
+                'description' => 'Generic result wrapper',
+            ];
+
+            // Allow actions to register reusable components/schemas
+            if (!empty($action['components']['schemas']) && is_array($action['components']['schemas'])) {
+                // Merge schemas by name; last one wins
+                foreach ($action['components']['schemas'] as $schemaName => $schema) {
+                    $components['schemas'][$schemaName] = $schema;
                 }
             }
 
@@ -87,9 +105,9 @@ class GPTController extends Controller {
                                     'schema' => [
                                         'type' => 'object',
                                         'properties' => [
-                                            'result' => [
-                                                'type' => 'object'
-                                            ]
+                                            // Keep the top-level "result" envelope,
+                                            // but let the action define its exact structure.
+                                            'result' => $responseSchema
                                         ]
                                     ]
                                 ]
@@ -116,9 +134,16 @@ class GPTController extends Controller {
             'paths' => $paths,
         ];
 
-        return HTTPResponse::create(json_encode($openapi, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT))
-            ->addHeader('Content-Type', 'application/json');
+        // Only add components if we have any
+        if (!empty($components['schemas'])) {
+            $openapi['components'] = $components;
+        }
+
+        return \SilverStripe\Control\HTTPResponse::create(
+            json_encode($openapi, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)
+        )->addHeader('Content-Type', 'application/json');
     }
+
 
     /**
      * Executes a registered GPT Action via query parameters.
@@ -146,6 +171,7 @@ class GPTController extends Controller {
             return HTTPResponse::create(json_encode(['result' => $result]))
                 ->addHeader('Content-Type', 'application/json');
         } catch (Exception $e) {
+            var_dump($e->getMessage());
             return HTTPResponse::create(json_encode([
                 'error' => [
                     'code' => -32000,
