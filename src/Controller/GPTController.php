@@ -139,7 +139,7 @@ class GPTController extends Controller {
             $openapi['components'] = $components;
         }
 
-        return \SilverStripe\Control\HTTPResponse::create(
+        return HTTPResponse::create(
             json_encode($openapi, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)
         )->addHeader('Content-Type', 'application/json');
     }
