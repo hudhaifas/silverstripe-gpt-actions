@@ -243,3 +243,34 @@ MIT
 ## ✍️ Maintainer
 
 Hudhaifa – [amlineage.com](https://amlineage.com)
+
+---
+
+## 🔌 MCP server (`/mcp/call`)
+
+The same registered actions are served as MCP tools (Streamable HTTP, protocol 2025-06-18; 2025-03-26 also accepted):
+
+* `POST /mcp/call`: JSON-RPC 2.0. `initialize` and `ping` are open; `tools/list` and `tools/call` need a GPT key.
+* `GET /mcp/manifest`: the tool list, public for discovery.
+* The key is sent as `Authorization: Bearer <key>`, or `?key=` for clients that cannot send headers (the key then appears in logs, so use a dedicated, revocable key).
+
+Tools are the actions in `GptActions\Util\GPTActionRegistry.available_actions`. An action is treated as read-only
+unless its `describe()` returns `'readOnly' => false`; clients skip confirmation prompts for read-only tools, so any
+action that changes data must declare it.
+
+By default every authenticated call runs as an anonymous visitor (the key proves who may call, not what they may
+see). An action that needs a real Member's permissions, such as editing content, can opt in per project:
+
+```yaml
+GptActions\Security\GPTKeyAuthenticator:
+  run_as_key_owner: true
+```
+
+and the key's Owner becomes the current Member. Make that Member a dedicated account with minimal rights.
+
+```yaml
+GptActions\Controller\MCPController:
+  server_name: 'My MCP Server'
+```
+
+Tests (no Silverstripe needed): `php tests/Mcp/run.php`.

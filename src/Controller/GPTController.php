@@ -157,6 +157,8 @@ class GPTController extends Controller {
             return $this->httpError(401, 'Unauthorized GPT access. Missing or invalid API key.');
         }
 
+        GPTKeyAuthenticator::applyRunContext();
+
         $actionName = $request->param('ActionName');
 
         if (!$actionName) {
@@ -171,7 +173,6 @@ class GPTController extends Controller {
             return HTTPResponse::create(json_encode(['result' => $result]))
                 ->addHeader('Content-Type', 'application/json');
         } catch (Exception $e) {
-            var_dump($e->getMessage());
             return HTTPResponse::create(json_encode([
                 'error' => [
                     'code' => -32000,

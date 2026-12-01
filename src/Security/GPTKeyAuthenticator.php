@@ -5,6 +5,7 @@ namespace GptActions\Security;
 use GptActions\Model\GPTKey;
 
 use SilverStripe\Control\HTTPRequest;
+use SilverStripe\Core\Config\Configurable;
 use SilverStripe\Security\Security;
 
 /**
@@ -14,6 +15,21 @@ use SilverStripe\Security\Security;
  * If a valid key is found and is linked to a Member, it sets the current user context.
  */
 class GPTKeyAuthenticator {
+    use Configurable;
+
+    /**
+     * When false (default) an authenticated call runs as an anonymous visitor: the key proves who may call,
+     * not what they may see, even for a key owned by an admin. Set true for actions that need the owner's own
+     * permissions (e.g. a key owned by a dedicated editor Member), and keep that Member's rights minimal.
+     */
+    private static $run_as_key_owner = false;
+
+    /** Call after authenticate(): drops the key owner from the session unless run_as_key_owner is on. */
+    public static function applyRunContext(): void {
+        if (!static::config()->get('run_as_key_owner')) {
+            Security::setCurrentUser(null);
+        }
+    }
 
     /**
      * Validates the API key from the given request.
