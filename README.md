@@ -122,17 +122,14 @@ Manage API keys from the CMS under the **GPT Keys** section.
 
 Each key:
 
-* Is a 64-character token
+* Is a 64-character token, shown once when the key is created. Only a hash is stored, so a lost key is replaced, not recovered
 * Can be linked to a `Member`
 * Can expire and/or be deactivated
 * Inherits the same **permissions and access scope as the linked `Member`**
 
 **Authentication Methods**:
 
-* ✅ Recommended:
-  `Authorization: Bearer YOUR_KEY`
-* 🧪 Testing only:
-  `?key=YOUR_KEY`
+* `Authorization: Bearer YOUR_KEY` (the only method: a key in the URL would be written to access logs)
 
 ---
 

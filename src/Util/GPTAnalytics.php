@@ -94,7 +94,7 @@ class GPTAnalytics {
     public static function generateClientID(): string {
         $userAgent = $_SERVER['HTTP_USER_AGENT'] ?? '';
         $ip = $_SERVER['REMOTE_ADDR'] ?? '';
-        $apiKey = $_SERVER['HTTP_AUTHORIZATION'] ?? ($_GET['key'] ?? '');
+        $apiKey = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
 
         // 16-character fingerprint hash for session-level grouping
         return substr(hash('sha256', $userAgent . $ip . $apiKey), 0, 16);

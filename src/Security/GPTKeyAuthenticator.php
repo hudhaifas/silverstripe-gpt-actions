@@ -18,9 +18,8 @@ class GPTKeyAuthenticator {
     /**
      * Validates the API key from the given request.
      *
-     * Supports:
-     * - Bearer tokens via `Authorization: Bearer <token>`
-     * - Query string fallback via `?key=...` (useful for testing in browsers or curl)
+     * Accepts a Bearer token only (`Authorization: Bearer <token>`). A key in the query string would end up in access
+     * logs and Referer headers, so `?key=` is not read.
      *
      * If valid, optionally sets the authenticated Member via SilverStripe's Security::setCurrentUser().
      *
@@ -36,14 +35,9 @@ class GPTKeyAuthenticator {
             $token = trim(substr($authHeader, 7));
         }
 
-        // Fallback: token passed as ?key=xxx
-        if (!$token) {
-            $token = $request->getVar('key');
-        }
-
-        if ($token) {
+if ($token) {
             $key = GPTKey::get()->filter([
-                'Key' => $token,
+                'KeyHash' => GPTKey::hashKey($token),
                 'IsActive' => true,
             ])->first();
 
