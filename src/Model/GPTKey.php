@@ -71,11 +71,13 @@ class GPTKey extends DataObject {
 
         if (!$this->KeyHash) {
             // Only the hash is stored: the key is shown once, right after it is created
-            $plain = bin2hex(random_bytes(32));
+            // A key given when the record is made (an import or a test fixture) is hashed as is
+            $plain = $this->Key ?: bin2hex(random_bytes(32));
+            $given = (bool) $this->Key;
             $this->KeyHash = self::hashKey($plain);
             $this->KeyPrefix = substr($plain, 0, 8);
             $this->Key = null;
-            self::$justCreated = $plain;
+            self::$justCreated = $given ? null : $plain;
         }
     }
 

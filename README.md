@@ -129,7 +129,13 @@ Each key:
 
 **Authentication Methods**:
 
-* `Authorization: Bearer YOUR_KEY` (the only method: a key in the URL would be written to access logs)
+* `Authorization: Bearer YOUR_KEY`
+* `?key=YOUR_KEY`, off by default because a key in the URL is written to access logs and Referer headers. Turn it on only for connectors that cannot send a header:
+
+```yaml
+GptActions\Security\GPTKeyAuthenticator:
+  allow_query_key: true
+```
 
 ---
 
