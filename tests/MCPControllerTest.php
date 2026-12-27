@@ -7,6 +7,7 @@ use GptActions\Mcp\Grant;
 use GptActions\Model\GPTKey;
 use GptActions\Security\GPTKeyAuthenticator;
 use GptActions\Tests\MCPControllerTest\AdminTool;
+use GptActions\Tests\MCPControllerTest\BrokenMetrics;
 use GptActions\Tests\MCPControllerTest\EchoTool;
 use GptActions\Tests\MCPControllerTest\RenameGroupTool;
 use GptActions\Tests\MCPControllerTest\UndeclaredTool;
@@ -163,6 +164,40 @@ class MCPControllerTest extends FunctionalTest
         $this->assertNull(Grant::current());
     }
 
+    public function testEachKeyActsAsItsOwnMember(): void
+    {
+        Config::modify()->set(GPTKeyAuthenticator::class, 'run_as_key_owner', true);
+        foreach (['a' => 'ADMIN', 'b' => 'CMS_ACCESS_CMSMain'] as $key => $permission) {
+            $this->key($key, $permission);
+            $member = $this->tool($key, 'Echo', ['Text' => 'x'])['result']['structuredContent']['Member'];
+            $this->assertSame(GPTKey::get()->find('Title', $key)->OwnerID, $member);
+        }
+    }
+
+    public function testAGrantInsideAnotherPutsItBack(): void
+    {
+        $outer = new Grant();
+        $outer->act(function () use ($outer) {
+            try {
+                (new Grant(null, true))->act(fn() => throw new RuntimeException());
+            } catch (RuntimeException) {
+            }
+            $this->assertSame($outer, Grant::current());
+        });
+        $this->assertNull(Grant::current());
+    }
+
+    public function testBrokenMetricsDoNotFailTheCall(): void
+    {
+        MCPController::add_extension(BrokenMetrics::class);
+        try {
+            $this->assertFalse($this->tool($this->key('k', null, ['Access' => 'Write']), 'Change')['result']['isError']);
+        } finally {
+            MCPController::remove_extension(BrokenMetrics::class);
+        }
+        $this->assertSame(1, WriteTool::$runs);
+    }
+
     public function testAKeyEndsWithItsMember(): void
     {
         $this->key('k', 'CMS_ACCESS_CMSMain', ['Access' => 'Write']);
@@ -310,7 +345,7 @@ class MCPControllerTest extends FunctionalTest
         $this->assertSame(['Echo'], array_column($new('tools/list')['result']['tools'], 'name'));
         // Nothing here changes while a client listens, so it isn't kept waiting
         $listen = $new('subscriptions/listen', ['notifications' => ['toolsListChanged' => true]], ['Accept' => 'application/json, text/event-stream']);
-        $this->assertSame(-32601, $listen['error']['code']);
+        $this->assertSame([7, -32601], [$listen['id'], $listen['error']['code']]);
         $this->assertArrayHasKey('error', $new('tools/call', ['name' => 'Change'], ['Mcp-Name' => 'Change']));
         $this->assertSame(0, WriteTool::$runs);
         $this->assertSame('2025-06-18', $this->rpc($key, 'initialize', ['protocolVersion' => '2025-06-18', 'capabilities' => (object) []] + self::START)['result']['protocolVersion']);

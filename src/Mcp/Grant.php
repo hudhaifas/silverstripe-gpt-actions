@@ -34,11 +34,12 @@ class Grant
     /** Runs $callback as this grant's member, or as no one */
     public function act(callable $callback): mixed
     {
+        $before = self::$current;
         self::$current = $this;
         try {
             return Member::actAs($this->member, $callback);
         } finally {
-            self::$current = null;
+            self::$current = $before;
         }
     }
 

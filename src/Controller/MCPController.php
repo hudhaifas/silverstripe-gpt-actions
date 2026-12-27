@@ -95,12 +95,15 @@ class MCPController extends Controller
                     ->addHeader('WWW-Authenticate', 'Bearer realm="mcp"');
             }
         } catch (Throwable $e) {
-            // Where, not what it says, which may hold a query or a key
-            Injector::inst()->get(LoggerInterface::class)
-                ->error('[MCP] ' . get_class($e) . ' at ' . basename($e->getFile()) . ':' . $e->getLine());
+            $this->log($e);
             $response = $this->error(500, -32603, 'Internal error.');
         }
-        $this->extend('onAfterMcpRequest', $request, $response, $grant, $started);
+        try {
+            $this->extend('onAfterMcpRequest', $request, $response, $grant, $started);
+        } catch (Throwable $e) {
+            // The tool has run: a failure here must not read as its own, or the assistant would do it again
+            $this->log($e);
+        }
 
         return $response;
     }
@@ -124,7 +127,7 @@ class MCPController extends Controller
 
         // A subscription to changes would hold a PHP process open with nothing to send
         return $answer->getBody() instanceof CallbackStream
-            ? $this->error(404, -32601, 'Method not found.')
+            ? $this->error(404, -32601, 'Method not found.', json_decode($request->getBody(), true)['id'] ?? null)
             : $this->answer($answer);
     }
 
@@ -156,9 +159,16 @@ class MCPController extends Controller
         return $server->build();
     }
 
-    private function error(int $status, int $code, string $message): HTTPResponse
+    /** Where it failed, not what it says, which may hold a query or a key */
+    private function log(Throwable $e): void
     {
-        return $this->json($status, ['jsonrpc' => '2.0', 'id' => null, 'error' => ['code' => $code, 'message' => $message]]);
+        Injector::inst()->get(LoggerInterface::class)
+            ->error('[MCP] ' . get_class($e) . ' at ' . basename($e->getFile()) . ':' . $e->getLine());
+    }
+
+    private function error(int $status, int $code, string $message, int|string|null $id = null): HTTPResponse
+    {
+        return $this->json($status, ['jsonrpc' => '2.0', 'id' => $id, 'error' => ['code' => $code, 'message' => $message]]);
     }
 
     private function json(int $status, array $body): HTTPResponse

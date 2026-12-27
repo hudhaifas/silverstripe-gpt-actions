@@ -121,7 +121,8 @@ The server also checks the arguments against `parameters`, the same JSON Schema 
 
 ## 🔌 The MCP server
 
-* `POST /mcp` (or `/mcp/call`): the address to give the assistant, with a key as a Bearer token
+* `POST /mcp` (or `/mcp/call`): the address to give the assistant, with a key as a Bearer token. It is for
+  assistants' servers and programs: a request from a page in a browser is refused
 * `GET /mcp/manifest`: the public list of tools, without the administrators' ones
 
 ```yaml
