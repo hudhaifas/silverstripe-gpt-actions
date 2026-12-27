@@ -39,6 +39,8 @@ class GPTKeyAuthenticator {
     /**
      * Validates the API key from the given request, and makes its owner, if any, the current user.
      *
+     * @deprecated It knows nothing of levels, or of an owner who may no longer sign in: use grantFor()
+     *
      * @param HTTPRequest $request
      * @return bool True if authentication succeeds; false otherwise.
      */

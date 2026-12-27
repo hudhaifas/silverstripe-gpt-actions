@@ -142,7 +142,8 @@ GptActions\Security\GPTKeyAuthenticator:
 Such a key stops working when its owner is deleted, and while Silverstripe wouldn't let the owner sign in: locked out after wrong
 passwords, or refused by an extension's `canLogIn()`. A key made without an owner acts as no one.
 
-Set Silverstripe's own `SS_ALLOWED_HOSTS` to your site's addresses, as for any site, so it answers no other host name.
+Set Silverstripe's own `SS_ALLOWED_HOSTS` to your site's addresses, as for any site, so it answers no other host name. Until
+it is set, a request that comes from a browser page is refused; assistants aren't affected.
 
 An extension of `MCPController` may implement `onAfterMcpRequest()` to measure use. For another kind of credential, replace
 `GPTKeyAuthenticator` through the Injector: its `grantFor()` says who a request acts for and whether it may change data.
@@ -204,15 +205,21 @@ GptActions\Security\GPTKeyAuthenticator:
 
 The module uses the `GPTKeyAuthenticator` class to validate incoming requests.
 
-Each call to `/gpt/action/*` is authenticated first:
+To take the same keys in a controller of your own, with the same checks of level and arguments:
 
 ```php
-if (!GPTKeyAuthenticator::authenticate($this->getRequest())) {
-    return $this->httpError(401, 'Unauthorized GPT access');
+$grant = GPTKeyAuthenticator::singleton()->grantFor($this->getRequest());
+if (!$grant) {
+    return $this->httpError(401);
 }
+$tool = GPTActionRegistry::toolsFor($grant)['GetStamp'] ?? null;
+if (!$tool) {
+    return $this->httpError(403); // not for this key
+}
+$result = $grant->act(fn() => $tool->checkAndRun(['ID' => 1]));
 ```
 
-You may reuse the `GPTKeyAuthenticator::authenticate()` method anywhere in your project.
+`GPTKeyAuthenticator::authenticate()` is the older way. It knows nothing of levels, and is kept for code that already calls it.
 
 ---
 

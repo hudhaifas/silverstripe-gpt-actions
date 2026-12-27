@@ -19,6 +19,7 @@ use RuntimeException;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Control\HTTPResponse;
+use SilverStripe\Control\Middleware\AllowedHostsMiddleware;
 use SilverStripe\Core\Config\Config;
 use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Dev\FunctionalTest;
@@ -340,7 +341,15 @@ class MCPControllerTest extends FunctionalTest
         foreach ([$key, null] as $any) {
             $this->assertSame(403, $this->send($any, 'ping', [], 'mcp', ['Origin' => 'https://evil.example'])->getStatusCode());
         }
-        $this->assertSame(200, $this->send($key, 'ping', [], 'mcp', ['Origin' => Director::protocolAndHost()])->getStatusCode());
+        // The site's own page, and only when the site has said which hosts are its own
+        $hosts = Injector::inst()->get(AllowedHostsMiddleware::class);
+        $before = $hosts->getAllowedHosts();
+        foreach ([[[], 403], [['*'], 403], [['other.example'], 403], [[Director::host()], 200]] as [$allowed, $status]) {
+            $hosts->setAllowedHosts($allowed);
+            $own = $this->send($key, 'ping', [], 'mcp', ['Origin' => Director::protocolAndHost()]);
+            $this->assertSame($status, $own->getStatusCode(), json_encode($allowed));
+        }
+        $hosts->setAllowedHosts($before);
         foreach (['', '{', '[]', '[{"jsonrpc":"2.0","id":1,"method":"ping"}]', str_repeat('[', 5000) . str_repeat(']', 5000)] as $bad) {
             $this->assertSame(400, $this->postRaw('mcp', $key, $bad)->getStatusCode(), substr($bad, 0, 60));
         }

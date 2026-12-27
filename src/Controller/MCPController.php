@@ -17,6 +17,7 @@ use SilverStripe\Control\Controller;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Control\HTTPResponse;
+use SilverStripe\Control\Middleware\AllowedHostsMiddleware;
 use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Core\Manifest\ModuleResourceLoader;
 use Throwable;
@@ -87,9 +88,7 @@ class MCPController extends Controller
         $started = microtime(true);
         $grant = null;
         try {
-            // A browser page on another site must not drive it, with a key or without; assistants send no Origin
-            $origin = $request->getHeader('Origin');
-            if ($origin && strcasecmp(rtrim($origin, '/'), rtrim(Director::protocolAndHost(), '/')) !== 0) {
+            if (!$this->originAllowed($request)) {
                 $response = $this->error(403, -32600, 'Origin not allowed.');
             } else {
                 // Only the key decides who acts, never a session that came with the request
@@ -114,6 +113,20 @@ class MCPController extends Controller
         return $response;
     }
 
+    /**
+     * A browser page on another site must not drive it, with a key or without; assistants send no Origin. The page must be
+     * the site's own, at a host Silverstripe was told to trust (SS_ALLOWED_HOSTS): any host can be claimed in a request.
+     */
+    private function originAllowed(HTTPRequest $request): bool
+    {
+        $origin = $request->getHeader('Origin');
+
+        return !$origin || (
+            strcasecmp(rtrim($origin, '/'), rtrim(Director::protocolAndHost(), '/')) === 0
+            && in_array(Director::host(), Injector::inst()->get(AllowedHostsMiddleware::class)->getAllowedHosts(), true)
+        );
+    }
+
     private function serve(HTTPRequest $request, Grant $grant): HTTPResponse
     {
         $factory = new HttpFactory();
@@ -127,7 +140,7 @@ class MCPController extends Controller
             $psrRequest,
             $factory,
             $factory,
-            // The origin is checked in call(), and the host is Silverstripe's to check (SS_ALLOWED_HOSTS)
+            // The origin is checked in originAllowed(), and the host is Silverstripe's to check (SS_ALLOWED_HOSTS)
             middleware: [new PassthroughMiddleware()],
             maxBodyBytes: (int) static::config()->get('max_body_bytes')
         );
