@@ -8,6 +8,7 @@ use GptActions\Model\GPTKey;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Core\Config\Configurable;
 use SilverStripe\Core\Injector\Injectable;
+use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Security\Security;
 
 /**
@@ -83,23 +84,46 @@ class GPTKeyAuthenticator {
     }
 
     /**
-     * What an MCP request may do, by the key it carries, or null when it carries no valid one. It acts for the key's owner
-     * with `run_as_key_owner`, if it has one, else for no one.
+     * What an MCP request may do, by the token or key it carries, or null when it carries no valid one. A link acts for the
+     * member who made it. A key made in the CMS acts for its owner with `run_as_key_owner`, if it has one, else for no one.
      */
     public function grantFor(HTTPRequest $request): ?Grant {
-        $key = static::keyFor($request);
+        $key = static::linkFor($request) ?? static::keyFor($request);
         if (!$key) {
             return null;
         }
         $owner = null;
-        if ($key->OwnerID && static::config()->get('run_as_key_owner')) {
-            $owner = $key->Owner();
-            // A key ends with its member: once deleted, or while Silverstripe wouldn't let them sign in
-            if (!$owner->exists() || !$owner->canLogin()) {
+        if ($key->isLink() || ($key->OwnerID && static::config()->get('run_as_key_owner'))) {
+            $owner = $key->activeOwner();
+            if (!$owner) {
                 return null;
             }
         }
 
         return new Grant($owner, $key->Access === 'Write', $key);
+    }
+
+    /**
+     * The link whose access token the request carries, in its header only, or null.
+     */
+    private static function linkFor(HTTPRequest $request): ?GPTKey {
+        $header = (string) $request->getHeader('Authorization');
+        if (!str_starts_with($header, 'Bearer ')) {
+            return null;
+        }
+        $now = DBDatetime::now()->getTimestamp();
+        $link = GPTKey::get()->filter([
+            'OAuthAccessHash' => GPTKey::hashKey(trim(substr($header, 7))),
+            'OAuthExpires:GreaterThan' => date('Y-m-d H:i:s', $now),
+        ])->first();
+        if (!$link || !$link->isValid()) {
+            return null;
+        }
+        // Shown to the member; to the quarter of an hour, so a busy assistant doesn't write on every call
+        if ((int) strtotime((string) $link->OAuthLastUsed) < $now - 900) {
+            $link->swap(['OAuthLastUsed' => date('Y-m-d H:i:s', $now)]);
+        }
+
+        return $link;
     }
 }

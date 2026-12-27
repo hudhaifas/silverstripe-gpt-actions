@@ -13,7 +13,8 @@ class WriteTool extends Tool implements TestOnly
 
     public static function describe(): array
     {
-        return ['description' => 'Changes something.', 'readOnly' => false, 'destructive' => false, 'openWorld' => true];
+        return ['description' => 'Changes something.', 'readOnly' => false, 'destructive' => false, 'openWorld' => true,
+            'parameters' => ['Items' => ['type' => 'array', 'items' => ['type' => 'integer']]], 'counts' => 'Items'];
     }
 
     public static function run(array $params)
