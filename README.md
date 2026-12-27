@@ -1,5 +1,10 @@
 # SilverStripe GPT Actions Module
 
+> **For Claude, ChatGPT and other assistants over MCP, use [silverstripe-mcp](https://github.com/hudhaifas/silverstripe-mcp).** It
+> is a new module, where members connect an assistant by signing in, without keys. This one stays as it is, with no new
+> features. Its tools move there with small changes: extend `Hudhaifas\MCP\Tool`, and register them under
+> `Hudhaifas\MCP\ToolRegistry.tools`.
+
 _Expose your custom server-side logic to GPTs and AI clients via secure, structured endpoints._
 
 The **silverstripe-gpt-actions** module allows you to define and expose server-side actions through a secure HTTP interface for integration with custom GPTs (ChatGPT plugins) or other AI tools.
