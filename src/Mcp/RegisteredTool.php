@@ -3,6 +3,7 @@
 namespace GptActions\Mcp;
 
 use Exception;
+use GptActions\Controller\OAuthController;
 use GptActions\Util\GPTActionRegistry;
 use Mcp\Schema\Tool as ToolDefinition;
 use Mcp\Schema\ToolAnnotations;
@@ -38,12 +39,21 @@ class RegisteredTool implements ToolHandlerInterface
             // What a tool doesn't say is left out, and the client then supposes the worst
             new ToolAnnotations(
                 $title,
-                ($this->tool['readOnly'] ?? false) === true,
+                $this->readOnly(),
                 $this->tool['destructive'] ?? null,
                 $this->tool['idempotent'] ?? null,
                 $this->tool['openWorld'] ?? null
-            )
+            ),
+            // ChatGPT asks it of each tool. The server checks the token on every call whatever it says
+            meta: OAuthController::isOn()
+                ? ['securitySchemes' => [['type' => 'oauth2', 'scopes' => [$this->readOnly() ? 'read' : 'write']]]]
+                : null
         );
+    }
+
+    private function readOnly(): bool
+    {
+        return ($this->tool['readOnly'] ?? false) === true;
     }
 
     /** The SDK calls it after checking the arguments against the schema */
@@ -70,6 +80,10 @@ class RegisteredTool implements ToolHandlerInterface
     /** @throws ToolException the only failure it lets out, with a text that is for the caller to read */
     private function run(array $arguments): mixed
     {
+        $key = Grant::current()?->key;
+        if ($key?->isLink() && !$this->readOnly()) {
+            $key->spend($arguments);
+        }
         try {
             $result = GPTActionRegistry::call($this->tool['name'], $arguments);
         } catch (Throwable $e) {

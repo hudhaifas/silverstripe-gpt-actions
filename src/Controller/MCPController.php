@@ -92,7 +92,7 @@ class MCPController extends Controller
                 $response = $grant->act(fn() => $this->serve($request, $grant));
             } else {
                 $response = $this->error(401, -32001, 'Unauthorized. Send Authorization: Bearer <key>.')
-                    ->addHeader('WWW-Authenticate', 'Bearer realm="mcp"');
+                    ->addHeader('WWW-Authenticate', OAuthController::challenge($request));
             }
         } catch (Throwable $e) {
             $this->log($e);
