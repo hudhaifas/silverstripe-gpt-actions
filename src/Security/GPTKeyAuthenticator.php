@@ -82,15 +82,22 @@ class GPTKeyAuthenticator {
 
     /**
      * What an MCP request may do, by the key it carries, or null when it carries no valid one. It acts for the key's owner
-     * with `run_as_key_owner`, else for no one. For another kind of credential, replace this class through the Injector.
+     * with `run_as_key_owner`, else, or when it was made without an owner, for no one. For another kind of credential, replace this class through the Injector.
      */
     public function grantFor(HTTPRequest $request): ?Grant {
         $key = static::keyFor($request);
         if (!$key) {
             return null;
         }
-        $owner = static::config()->get('run_as_key_owner') ? $key->Owner() : null;
+        $owner = null;
+        if ($key->OwnerID && static::config()->get('run_as_key_owner')) {
+            $owner = $key->Owner();
+            // A key ends with its member: once deleted, or while Silverstripe wouldn't let them sign in
+            if (!$owner->exists() || !$owner->canLogin()) {
+                return null;
+            }
+        }
 
-        return new Grant($owner && $owner->exists() ? $owner : null, $key->Access === 'Write', $key);
+        return new Grant($owner, $key->Access === 'Write', $key);
     }
 }

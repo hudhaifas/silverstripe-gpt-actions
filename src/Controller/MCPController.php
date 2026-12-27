@@ -9,7 +9,7 @@ use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\ServerRequest;
 use Mcp\Schema\Icon;
 use Mcp\Server\Server;
-use Mcp\Server\Transport\Http\Middleware\DnsRebindingProtectionMiddleware;
+use Mcp\Server\Transport\Http\Middleware\PassthroughMiddleware;
 use Mcp\Server\Transport\StreamableHttpTransport;
 use Psr\Log\LoggerInterface;
 use SilverStripe\Control\Controller;
@@ -27,6 +27,8 @@ use Throwable;
  *   POST /mcp           every request needs a key
  *   POST /mcp/call      the same
  *   GET  /mcp/manifest  the tool list, public for discovery, without the administrators' tools
+ *
+ * Each request has one JSON answer: no sessions, and no streams of progress.
  *
  * A site turns it on with a route, and says what it is in configuration:
  *
@@ -84,14 +86,21 @@ class MCPController extends Controller
         $started = microtime(true);
         $grant = null;
         try {
-            // Only the key decides who acts, never a session that came with the request
-            $grant = GPTKeyAuthenticator::singleton()->grantFor($request);
-            $response = $grant
-                ? $grant->act(fn() => $this->serve($request, $grant))
-                : $this->error(401, -32001, 'Unauthorized. Send Authorization: Bearer <key>.')
-                    ->addHeader('WWW-Authenticate', 'Bearer realm="mcp"');
+            // A browser page on another site must not drive it, with a key or without; assistants send no Origin
+            $origin = $request->getHeader('Origin');
+            if ($origin && strcasecmp(rtrim($origin, '/'), rtrim(Director::protocolAndHost(), '/')) !== 0) {
+                $response = $this->error(403, -32600, 'Origin not allowed.');
+            } else {
+                // Only the key decides who acts, never a session that came with the request
+                $grant = GPTKeyAuthenticator::singleton()->grantFor($request);
+                $response = $grant
+                    ? $grant->act(fn() => $this->serve($request, $grant))
+                    : $this->error(401, -32001, 'Unauthorized. Send Authorization: Bearer <key>.')
+                        ->addHeader('WWW-Authenticate', 'Bearer realm="mcp"');
+            }
         } catch (Throwable $e) {
-            $this->logger()->error('[MCP] ' . get_class($e) . ': ' . $e->getMessage());
+            // Where, not what it says, which may hold a query or a key
+            $this->logger()->error('[MCP] ' . get_class($e) . ' at ' . basename($e->getFile()) . ':' . $e->getLine());
             $response = $this->error(500, -32603, 'Internal error.');
         }
 
@@ -117,13 +126,18 @@ class MCPController extends Controller
             $psrRequest,
             $factory,
             $factory,
-            // A browser page on another site must not drive it. Any host, since the site answers for its own
-            middleware: [new DnsRebindingProtectionMiddleware(['*'], [], $factory, $factory)],
+            // The origin is checked in call(), and the host is Silverstripe's to check (SS_ALLOWED_HOSTS)
+            middleware: [new PassthroughMiddleware()],
             maxBodyBytes: (int) static::config()->get('max_body_bytes')
         );
         $answer = $this->server($grant)->run($transport);
 
-        return $this->answer($answer->getStatusCode(), (string) $answer->getBody(), $answer->getHeaderLine('Content-Type'));
+        $response = $this->answer($answer->getStatusCode(), (string) $answer->getBody(), $answer->getHeaderLine('Content-Type'));
+        if ($answer->hasHeader('Allow')) {
+            $response->addHeader('Allow', $answer->getHeaderLine('Allow'));
+        }
+
+        return $response;
     }
 
     /** The server for one request: only the tools its grant allows, so any other can't be seen or called */

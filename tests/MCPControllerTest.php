@@ -8,14 +8,22 @@ use GptActions\Model\GPTKey;
 use GptActions\Security\GPTKeyAuthenticator;
 use GptActions\Tests\MCPControllerTest\AdminTool;
 use GptActions\Tests\MCPControllerTest\EchoTool;
+use GptActions\Tests\MCPControllerTest\RenameGroupTool;
 use GptActions\Tests\MCPControllerTest\UndeclaredTool;
 use GptActions\Tests\MCPControllerTest\WriteTool;
 use GptActions\Util\GPTActionRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerInterface;
+use RuntimeException;
 use SilverStripe\Control\Director;
+use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Control\HTTPResponse;
 use SilverStripe\Core\Config\Config;
+use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Dev\FunctionalTest;
+use SilverStripe\Security\Group;
+use SilverStripe\Security\Member;
 use SilverStripe\Security\Security;
 
 class MCPControllerTest extends FunctionalTest
@@ -167,6 +175,63 @@ class MCPControllerTest extends FunctionalTest
         $this->assertNull($c);
     }
 
+    public function testAKeyEndsWithItsMember(): void
+    {
+        $this->key('k', 'CMS_ACCESS_CMSMain', ['Access' => 'Write']);
+        $status = fn() => $this->send('k', 'tools/list')->getStatusCode();
+        $owner = Member::get()->byID(GPTKey::get()->find('Title', 'k')->OwnerID);
+        $owner->LockedOutUntil = '2999-01-01 00:00:00';
+        $owner->write();
+        $this->assertSame(200, $status(), 'its owner is only a note while it acts as no one');
+
+        Config::modify()->set(GPTKeyAuthenticator::class, 'run_as_key_owner', true);
+        $this->assertSame(401, $status());
+        $owner->LockedOutUntil = null;
+        $owner->write();
+        $this->assertSame(200, $status());
+        $owner->delete();
+        $this->assertSame(401, $status());
+    }
+
+    public function testAToolChecksItsOwnRecord(): void
+    {
+        Config::modify()->set(GPTKeyAuthenticator::class, 'run_as_key_owner', true);
+        Config::modify()->merge(GPTActionRegistry::class, 'available_actions', ['RenameGroup' => RenameGroupTool::class]);
+        $group = Group::create(['Title' => 'Old']);
+        $group->write();
+        $rename = fn(string $key) => $this->tool($key, 'RenameGroup', ['ID' => $group->ID, 'Title' => $key])['result'];
+
+        $this->assertTrue($rename($this->key('nobody', null, ['Access' => 'Write']))['isError']);
+        $this->assertSame('Old', Group::get()->byID($group->ID)->Title);
+        $answer = $rename($this->key('admin', 'ADMIN', ['Access' => 'Write']));
+        $this->assertFalse($answer['isError'], json_encode($answer));
+        $this->assertSame('admin', Group::get()->byID($group->ID)->Title);
+    }
+
+    public function testAFailureBeforeTheToolsSaysNothing(): void
+    {
+        Injector::inst()->registerService(new class extends GPTKeyAuthenticator {
+            public function grantFor(HTTPRequest $request): ?Grant
+            {
+                throw new RuntimeException('SELECT secret');
+            }
+        }, GPTKeyAuthenticator::class);
+        $log = new class extends AbstractLogger {
+            public string $text = '';
+            public function log($level, $message, array $context = []): void
+            {
+                $this->text .= $message . json_encode($context);
+            }
+        };
+        Injector::inst()->registerService($log, LoggerInterface::class);
+
+        $response = $this->send('k', 'tools/list');
+        $this->assertSame(500, $response->getStatusCode());
+        $this->assertStringNotContainsString('secret', $response->getBody());
+        $this->assertStringContainsString('RuntimeException', $log->text);
+        $this->assertStringNotContainsString('secret', $log->text);
+    }
+
     public function testThePublicListHasNoAdministratorsTools(): void
     {
         $tools = json_decode($this->get('mcp/manifest')->getBody(), true)['tools'];
@@ -205,18 +270,21 @@ class MCPControllerTest extends FunctionalTest
         $this->assertSame(['Text'], $schema['required']);
         $this->assertArrayNotHasKey('required', $schema['properties']['Text']);
         $this->assertSame(['City'], $schema['properties']['Place']['required']);
+        $this->assertSame(['oneOf'], array_keys($schema['properties']['Any']));
+        $this->assertSame('string', $schema['properties']['Note']['type']);
     }
 
     public function testArgumentsAreCheckedAgainstTheListedSchema(): void
     {
         $key = $this->key('k');
         foreach ([
-            ['Times' => 3], ['Code' => 5], ['Code' => 'AB'], ['Place' => ['City' => 'x', 'Tags' => []]],
+            ['Times' => 3], ['Any' => 5], ['Any' => true], ['Size' => 2], ['Note' => 'x'], ['Place' => ['City' => 'x', 'Floor' => 3]], ['Code' => 5], ['Code' => 'AB'], ['Place' => ['City' => 'x', 'Tags' => []]],
         ] as $good) {
             $answer = $this->tool($key, 'Echo', ['Text' => 'x'] + $good);
             $this->assertSame(current($good), $answer['result']['structuredContent'][key($good)] ?? $answer);
         }
         foreach ([
+            ['Text' => 'x', 'Any' => 'x'], ['Text' => 'x', 'Size' => 3], ['Text' => 'x', 'Note' => 1], ['Text' => 'x', 'Place' => ['City' => 'x', 'Floor' => 'top']],
             [], ['Text' => 5], ['Text' => 'x', 'Times' => 99], ['Text' => 'x', 'Other' => 1], ['Text' => 'x', 'Code' => 'ab'],
             ['Text' => 'x', 'Place' => []], ['Text' => 'x', 'Place' => (object) []], ['Text' => 'x', 'Place' => ['City' => 'x', 'Tags' => ['a' => 'b']]],
         ] as $bad) {
@@ -260,8 +328,15 @@ class MCPControllerTest extends FunctionalTest
     public function testRefusesWhatIsNotAnMcpRequest(): void
     {
         $key = $this->key('k');
-        $this->assertSame(405, $this->get('mcp', null, ['Authorization' => "Bearer $key"])->getStatusCode());
-        $this->assertSame(403, $this->send($key, 'ping', [], 'mcp', ['Origin' => 'https://evil.example'])->getStatusCode());
+        $get = $this->get('mcp', null, ['Authorization' => "Bearer $key"]);
+        $this->assertSame(405, $get->getStatusCode());
+        $this->assertStringContainsString('POST', $get->getHeader('Allow'));
+        $said = $this->postRaw('mcp', $key, '{"jsonrpc":"2.0","method":"notifications/initialized"}');
+        $this->assertSame([202, ''], [$said->getStatusCode(), (string) $said->getBody()]);
+        $this->assertStringContainsString('no-store', $said->getHeader('Cache-Control'));
+        foreach ([$key, null] as $any) {
+            $this->assertSame(403, $this->send($any, 'ping', [], 'mcp', ['Origin' => 'https://evil.example'])->getStatusCode());
+        }
         $this->assertSame(200, $this->send($key, 'ping', [], 'mcp', ['Origin' => Director::protocolAndHost()])->getStatusCode());
         foreach (['', '{', '[]', '[{"jsonrpc":"2.0","id":1,"method":"ping"}]', str_repeat('[', 5000) . str_repeat(']', 5000)] as $bad) {
             $this->assertSame(400, $this->postRaw('mcp', $key, $bad)->getStatusCode(), substr($bad, 0, 60));

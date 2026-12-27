@@ -109,7 +109,10 @@ class RegisteredTool implements ToolHandlerInterface
         if (is_bool($spec['required'] ?? null)) {
             unset($spec['required']);
         }
-        $spec += ['type' => 'string'];
+        // Only a description is a text. Anything else that names no type (an enum, oneOf) is left as it was written
+        if (!array_diff_key($spec, ['title' => 1, 'description' => 1, 'default' => 1])) {
+            $spec['type'] = 'string';
+        }
         if (is_array($spec['items'] ?? null)) {
             $spec['items'] = self::schema($spec['items']);
         }

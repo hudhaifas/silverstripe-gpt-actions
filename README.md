@@ -139,8 +139,22 @@ GptActions\Security\GPTKeyAuthenticator:
   run_as_key_owner: true
 ```
 
+Such a key stops working when its owner is deleted, and while Silverstripe wouldn't let the owner sign in: locked out after wrong
+passwords, or refused by an extension's `canLogIn()`. A key made without an owner acts as no one.
+
+Set Silverstripe's own `SS_ALLOWED_HOSTS` to your site's addresses, as for any site, so it answers no other host name.
+
 An extension of `MCPController` may implement `onAfterMcpRequest()` to measure use. For another kind of credential, replace
 `GPTKeyAuthenticator` through the Injector: its `grantFor()` says who a request acts for and whether it may change data.
+
+### Try it
+
+Make a key in the CMS, and ask with the official Inspector:
+
+```bash
+npx @modelcontextprotocol/inspector --cli https://yourdomain.com/mcp --transport http \
+  --header "Authorization: Bearer YOUR_KEY" --method tools/call --tool-name GetStamp --tool-arg ID=1
+```
 
 ---
 

@@ -20,8 +20,12 @@ class EchoTool extends Tool implements TestOnly
                 'Text' => ['type' => 'string', 'required' => true],
                 'Times' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5],
                 'Code' => ['type' => ['integer', 'string'], 'pattern' => '^[A-Z]+$'],
+                'Any' => ['oneOf' => [['type' => 'integer'], ['type' => 'boolean']]],
+                'Size' => ['description' => 'In inches', 'enum' => [1, 2]],
+                'Note' => ['description' => 'Only described'],
                 'Place' => ['type' => 'object', 'properties' => [
                     'City' => ['type' => 'string', 'required' => true],
+                    'Floor' => ['oneOf' => [['type' => 'integer'], ['enum' => ['ground']]]],
                     'Tags' => ['type' => 'array', 'items' => ['type' => 'string']],
                 ]],
             ],
