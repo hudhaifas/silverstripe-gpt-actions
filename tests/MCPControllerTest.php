@@ -320,6 +320,9 @@ class MCPControllerTest extends FunctionalTest
         ])->getBody(), true);
         $this->assertArrayHasKey('result', $new('server/discover'));
         $this->assertSame(['Echo'], array_column($new('tools/list')['result']['tools'], 'name'));
+        // Nothing here changes while a client listens, so it isn't kept waiting
+        $listen = $new('subscriptions/listen', ['notifications' => ['toolsListChanged' => true]], ['Accept' => 'application/json, text/event-stream']);
+        $this->assertSame([7, -32601], [$listen['id'], $listen['error']['code']]);
         $this->assertArrayHasKey('error', $new('tools/call', ['name' => 'Change'], ['Mcp-Name' => 'Change']));
         $this->assertSame(0, WriteTool::$runs);
         $this->assertSame('2025-06-18', $this->rpc($key, 'initialize', ['protocolVersion' => '2025-06-18', 'capabilities' => (object) []] + self::START)['result']['protocolVersion']);

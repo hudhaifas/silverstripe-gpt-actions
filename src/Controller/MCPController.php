@@ -9,6 +9,7 @@ use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\ServerRequest;
 use Mcp\Schema\Icon;
 use Mcp\Server\Server;
+use Mcp\Server\Transport\CallbackStream;
 use Mcp\Server\Transport\Http\Middleware\PassthroughMiddleware;
 use Mcp\Server\Transport\StreamableHttpTransport;
 use Psr\Log\LoggerInterface;
@@ -132,6 +133,10 @@ class MCPController extends Controller
         );
         $answer = $this->server($grant)->run($transport);
 
+        if ($answer->getBody() instanceof CallbackStream) {
+            // A subscription to changes, which would hold a PHP process open with nothing to send
+            return $this->error(404, -32601, 'Method not found.', json_decode($request->getBody(), true)['id'] ?? null);
+        }
         $response = $this->answer($answer->getStatusCode(), (string) $answer->getBody(), $answer->getHeaderLine('Content-Type'));
         if ($answer->hasHeader('Allow')) {
             $response->addHeader('Allow', $answer->getHeaderLine('Allow'));
@@ -168,9 +173,9 @@ class MCPController extends Controller
         return $server->build();
     }
 
-    private function error(int $status, int $code, string $message): HTTPResponse
+    private function error(int $status, int $code, string $message, int|string|null $id = null): HTTPResponse
     {
-        return $this->answer($status, json_encode(['jsonrpc' => '2.0', 'id' => null, 'error' => ['code' => $code, 'message' => $message]]));
+        return $this->answer($status, json_encode(['jsonrpc' => '2.0', 'id' => $id, 'error' => ['code' => $code, 'message' => $message]]));
     }
 
     private function answer(int $status, string $body, string $type = 'application/json'): HTTPResponse
