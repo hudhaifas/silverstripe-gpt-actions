@@ -1,9 +1,9 @@
 {
-    "name": "hudhaifas/silverstripe-gpt-actions",
+    "name": "hudhaifas/silverstripe-mcp",
     "description": "An MCP server for SilverStripe: expose your site's tools to ChatGPT, Claude and other assistants.",
     "type": "silverstripe-vendormodule",
-    "homepage": "https://github.com/hudhaifas/silverstripe-gpt-actions",
-    "keywords": ["silverstripe", "mcp", "chatgpt", "claude", "gpt", "openai", "genai", "bot"],
+    "homepage": "https://github.com/hudhaifas/silverstripe-mcp",
+    "keywords": ["silverstripe", "mcp", "model-context-protocol", "chatgpt", "claude", "openai", "oauth"],
     "license": "MIT",
     "authors": [
         {
@@ -12,7 +12,7 @@
         }
     ],
     "support": {
-        "issues": "https://github.com/hudhaifas/silverstripe-gpt-actions/issues"
+        "issues": "https://github.com/hudhaifas/silverstripe-mcp/issues"
     },
     "require": {
         "php": "^8.3",
@@ -23,17 +23,20 @@
         "symfony/http-client": "^7.2",
         "symfony/http-foundation": "^7.2"
     },
+    "conflict": {
+        "hudhaifas/silverstripe-gpt-actions": "*"
+    },
     "require-dev": {
         "phpunit/phpunit": "^11.5"
     },
     "autoload": {
         "psr-4": {
-            "GptActions\\": "src/"
+            "Hudhaifas\\MCP\\": "src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "GptActions\\Tests\\": "tests/"
+            "Hudhaifas\\MCP\\Tests\\": "tests/"
         }
     }
 }

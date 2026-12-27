@@ -1,8 +1,8 @@
 <?php
 
-namespace GptActions\Model;
+namespace Hudhaifas\MCP\Model;
 
-use GptActions\Mcp\ToolException;
+use Hudhaifas\MCP\ToolException;
 use SilverStripe\Control\Controller;
 use SilverStripe\Forms\CheckboxField;
 use SilverStripe\Forms\DatetimeField;
@@ -17,15 +17,16 @@ use SilverStripe\Security\Member;
 use SilverStripe\Security\Permission;
 
 /**
- * Represents an API key that can be used to authenticate GPT actions.
+ * Represents a key an assistant calls the MCP server with.
  *
- * Each API key is optionally linked to a Member (Owner), has an activation flag,
+ * Each key is optionally linked to a Member (Owner), has an activation flag,
  * and can have an expiration datetime. Keys are generated automatically if not set.
  */
-class GPTKey extends DataObject {
+class MCPKey extends DataObject {
+    // The module's first name, kept so that keys and connections already made stay
     private static $table_name = 'GPTKey';
-    private static $singular_name = 'GPT Key';
-    private static $plural_name = 'GPT Keys';
+    private static $singular_name = 'MCP Key';
+    private static $plural_name = 'MCP Keys';
 
     /**
      * @config
@@ -123,7 +124,7 @@ class GPTKey extends DataObject {
         if (self::$justCreated !== null) {
             $request = Controller::curr()?->getRequest();
             if ($request && $request->hasSession()) {
-                $request->getSession()->set('GPTKey.new.' . $this->ID, self::$justCreated);
+                $request->getSession()->set('MCPKey.new.' . $this->ID, self::$justCreated);
             }
             self::$justCreated = null;
         }
@@ -151,7 +152,7 @@ class GPTKey extends DataObject {
             }
             $legacy->Key = null;
             $legacy->write();
-            DB::alteration_message("GPT key {$legacy->ID} is now stored hashed", 'changed');
+            DB::alteration_message("MCP key {$legacy->ID} is now stored hashed", 'changed');
         }
     }
 
@@ -164,25 +165,25 @@ class GPTKey extends DataObject {
         $fields = parent::getCMSFields();
 
         $fields->replaceField('Title',
-            TextField::create('Title', _t('GptActions.TITLE_LABEL', 'Title'))
+            TextField::create('Title', _t(self::class . '.TITLE_LABEL', 'Title'))
         );
         $fields->removeByName(['Key', 'KeyHash', 'KeyPrefix']);
         $fields->removeByName(array_filter(array_keys(self::config()->get('db')), fn($name) => str_starts_with($name, 'OAuth')));
-        $fields->insertAfter('Title', ReadonlyField::create('KeyPrefix', _t('GptActions.KEY_PREFIX_LABEL', 'Key starts with')));
+        $fields->insertAfter('Title', ReadonlyField::create('KeyPrefix', _t(self::class . '.KEY_PREFIX_LABEL', 'Key starts with')));
 
         // A new key is shown here once; after that only its first characters are kept
         $request = Controller::curr()?->getRequest();
         $session = ($request && $request->hasSession()) ? $request->getSession() : null;
-        $shown = $session ? $session->get('GPTKey.new.' . $this->ID) : null;
+        $shown = $session ? $session->get('MCPKey.new.' . $this->ID) : null;
         if ($shown) {
-            $session->clear('GPTKey.new.' . $this->ID);
-            $fields->insertAfter('Title', ReadonlyField::create('NewKey', _t('GptActions.NEW_KEY_LABEL', 'API Key (copy it now, it is not shown again)'), $shown));
+            $session->clear('MCPKey.new.' . $this->ID);
+            $fields->insertAfter('Title', ReadonlyField::create('NewKey', _t(self::class . '.NEW_KEY_LABEL', 'API Key (copy it now, it is not shown again)'), $shown));
         }
         $fields->replaceField('IsActive',
-            CheckboxField::create('IsActive', _t('GptActions.IS_ACTIVE_LABEL', 'Is Active'))
+            CheckboxField::create('IsActive', _t(self::class . '.IS_ACTIVE_LABEL', 'Is Active'))
         );
         $fields->replaceField('ExpiresAt',
-            DatetimeField::create('ExpiresAt', _t('GptActions.EXPIRES_AT_LABEL', 'Expires At'))->setHTML5(true)
+            DatetimeField::create('ExpiresAt', _t(self::class . '.EXPIRES_AT_LABEL', 'Expires At'))->setHTML5(true)
         );
 
         return $fields;

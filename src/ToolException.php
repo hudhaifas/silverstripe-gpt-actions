@@ -1,6 +1,6 @@
 <?php
 
-namespace GptActions\Mcp;
+namespace Hudhaifas\MCP;
 
 use Exception;
 

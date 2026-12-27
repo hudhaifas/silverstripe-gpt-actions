@@ -1,9 +1,9 @@
 <?php
 
-namespace GptActions\Tests\MCPControllerTest;
+namespace Hudhaifas\MCP\Tests\MCPControllerTest;
 
-use GptActions\Mcp\Tool;
-use GptActions\Mcp\ToolException;
+use Hudhaifas\MCP\Tool;
+use Hudhaifas\MCP\ToolException;
 use SilverStripe\Dev\TestOnly;
 use SilverStripe\Security\Group;
 

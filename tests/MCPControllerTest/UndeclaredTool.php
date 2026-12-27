@@ -1,6 +1,6 @@
 <?php
 
-namespace GptActions\Tests\MCPControllerTest;
+namespace Hudhaifas\MCP\Tests\MCPControllerTest;
 
 use SilverStripe\Dev\TestOnly;
 

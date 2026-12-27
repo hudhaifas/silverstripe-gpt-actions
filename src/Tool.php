@@ -1,11 +1,11 @@
 <?php
 
-namespace GptActions\Mcp;
+namespace Hudhaifas\MCP;
 
 /**
  * A tool an assistant may call. Extend it, and register the class by its name:
  *
- *   GptActions\Util\GPTActionRegistry:
+ *   Hudhaifas\MCP\ToolRegistry:
  *     available_actions:
  *       GetArticle: MyArticleTool
  *

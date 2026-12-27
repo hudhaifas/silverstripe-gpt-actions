@@ -1,17 +1,17 @@
 <?php
 
-namespace GptActions\Tests;
+namespace Hudhaifas\MCP\Tests;
 
-use GptActions\Controller\MCPController;
-use GptActions\Controller\OAuthController;
-use GptActions\Model\GPTKey;
-use GptActions\Security\GPTKeyAuthenticator;
-use GptActions\Security\OAuthClient;
-use GptActions\Tests\MCPControllerTest\EchoTool;
-use GptActions\Tests\MCPControllerTest\WriteTool;
-use GptActions\Tests\OAuthControllerTest\BrokenLinkMetrics;
-use GptActions\Tests\OAuthControllerTest\ConsentExtension;
-use GptActions\Util\GPTActionRegistry;
+use Hudhaifas\MCP\Controller\MCPController;
+use Hudhaifas\MCP\Controller\OAuthController;
+use Hudhaifas\MCP\Model\MCPKey;
+use Hudhaifas\MCP\Security\KeyAuthenticator;
+use Hudhaifas\MCP\Security\OAuthClient;
+use Hudhaifas\MCP\Tests\MCPControllerTest\EchoTool;
+use Hudhaifas\MCP\Tests\MCPControllerTest\WriteTool;
+use Hudhaifas\MCP\Tests\OAuthControllerTest\BrokenLinkMetrics;
+use Hudhaifas\MCP\Tests\OAuthControllerTest\ConsentExtension;
+use Hudhaifas\MCP\ToolRegistry;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use SilverStripe\Control\Director;
@@ -31,7 +31,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 class OAuthControllerTest extends FunctionalTest
 {
     protected $usesDatabase = true;
-    protected static $required_extensions = [GPTKey::class => [ConsentExtension::class]];
+    protected static $required_extensions = [MCPKey::class => [ConsentExtension::class]];
     protected $autoFollowRedirection = false;
 
     private const REDIRECT = 'https://claude.ai/api/mcp/auth_callback';
@@ -46,7 +46,7 @@ class OAuthControllerTest extends FunctionalTest
         parent::setUp();
         $this->logOut();
         SecurityToken::enable();
-        Config::modify()->set(GPTActionRegistry::class, 'available_actions', ['Echo' => EchoTool::class, 'Change' => WriteTool::class]);
+        Config::modify()->set(ToolRegistry::class, 'available_actions', ['Echo' => EchoTool::class, 'Change' => WriteTool::class]);
         Config::modify()->set(Director::class, 'rules', [
             'mcp//$Action' => MCPController::class,
             'oauth2//$Action' => OAuthController::class,
@@ -214,7 +214,7 @@ class OAuthControllerTest extends FunctionalTest
     public function testAChoiceOfTheSitesOwnIsTheMembersToGiveAndTakeBack(): void
     {
         Config::modify()->set(OAuthController::class, 'consent_options', ['MayMeasure']);
-        $link = fn() => GPTKey::get()->find('OwnerID', $this->member('alice')->ID);
+        $link = fn() => MCPKey::get()->find('OwnerID', $this->member('alice')->ID);
         $this->link('alice');
         $this->assertFalse((bool) $link()->MayMeasure);
         $link()->delete();
@@ -276,7 +276,7 @@ class OAuthControllerTest extends FunctionalTest
         $asked = $this->asked(['decision' => 'allow', 'member' => $this->member('alice')->ID, 'SecurityID' => SecurityToken::inst()->getValue()]);
         $this->logInAs($this->member('bob'));
         $this->assertSame(400, $this->post('oauth2/authorize', $asked)->getStatusCode());
-        $this->assertSame(0, GPTKey::get()->count());
+        $this->assertSame(0, MCPKey::get()->count());
     }
 
     public function testACodeIsForItsClientAndOnce(): void
@@ -325,7 +325,7 @@ class OAuthControllerTest extends FunctionalTest
     public function testAnOlderRefreshTokenIsTakenOnce(): void
     {
         $tokens = $this->link('alice');
-        GPTKey::get()->first()->swap(['OAuthRefreshHash' => GPTKey::hashKey('older'), 'OAuthFamilyHash' => null]);
+        MCPKey::get()->first()->swap(['OAuthRefreshHash' => MCPKey::hashKey('older'), 'OAuthFamilyHash' => null]);
         $new = $this->refresh('older');
         $this->assertSame(200, $new->getStatusCode());
         $this->assertSame(200, $this->refresh($this->json($new)['refresh_token'])->getStatusCode());
@@ -354,17 +354,16 @@ class OAuthControllerTest extends FunctionalTest
 
     public function testATokenIsNotAKey(): void
     {
-        Config::modify()->set(GPTKeyAuthenticator::class, 'allow_query_key', true);
+        Config::modify()->set(KeyAuthenticator::class, 'allow_query_key', true);
         $token = $this->link('alice')['access_token'];
         $this->assertSame(401, $this->mcp(null, 'ping', [], "mcp?key=$token")->getStatusCode());
-        $this->assertSame(401, $this->get('gpt/action/Echo?Text=x', null, ['Authorization' => "Bearer $token"])->getStatusCode());
     }
 
     public function testDisconnecting(): void
     {
         $alice = $this->link('alice');
         $bob = $this->link('bob');
-        $id = GPTKey::get()->find('OwnerID', $this->member('alice')->ID)->ID;
+        $id = MCPKey::get()->find('OwnerID', $this->member('alice')->ID)->ID;
         $disconnect = fn() => $this->post('oauth2/connections', ['ID' => $id, 'SecurityID' => SecurityToken::inst()->getValue()]);
 
         // Only their own
@@ -402,12 +401,12 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertSame(401, $this->mcp($tokens['access_token'])->getStatusCode());
         $this->assertSame(400, $this->refresh($tokens['refresh_token'])->getStatusCode());
         $this->assertSame(400, $this->exchange($code)->getStatusCode());
-        $this->assertSame(1, GPTKey::get()->filter('IsActive', true)->count());
+        $this->assertSame(1, MCPKey::get()->filter('IsActive', true)->count());
     }
 
     public function testALinkMakesSoManyChangesAnHour(): void
     {
-        Config::modify()->set(GPTKey::class, 'write_limit', 2);
+        Config::modify()->set(MCPKey::class, 'write_limit', 2);
         $tokens = $this->link('alice', ['access' => 'Write']);
         $token = $tokens['access_token'];
         $this->tool($token, 'Change');

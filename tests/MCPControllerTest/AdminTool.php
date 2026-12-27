@@ -1,8 +1,8 @@
 <?php
 
-namespace GptActions\Tests\MCPControllerTest;
+namespace Hudhaifas\MCP\Tests\MCPControllerTest;
 
-use GptActions\Mcp\Tool;
+use Hudhaifas\MCP\Tool;
 use SilverStripe\Dev\TestOnly;
 
 class AdminTool extends Tool implements TestOnly

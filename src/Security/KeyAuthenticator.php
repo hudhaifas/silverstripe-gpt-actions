@@ -1,23 +1,19 @@
 <?php
 
-namespace GptActions\Security;
+namespace Hudhaifas\MCP\Security;
 
-use GptActions\Mcp\Grant;
-use GptActions\Model\GPTKey;
-
+use Hudhaifas\MCP\Grant;
+use Hudhaifas\MCP\Model\MCPKey;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Core\Config\Configurable;
 use SilverStripe\Core\Injector\Injectable;
 use SilverStripe\ORM\FieldType\DBDatetime;
-use SilverStripe\Security\Security;
 
 /**
- * GPTAuthenticator is a utility class for authenticating API requests to GPT endpoints.
- *
- * It supports Bearer token authorization via the Authorization header and, when `allow_query_key` is on, the `key` query string.
- * If a valid key is found and is linked to a Member, it sets the current user context.
+ * Who a request comes from: a member's connected assistant, by its access token, or a key made in the CMS. Both come as a
+ * Bearer token; a key may also come in `?key=` when `allow_query_key` is on.
  */
-class GPTKeyAuthenticator {
+class KeyAuthenticator {
 
     use Configurable;
     use Injectable;
@@ -38,30 +34,12 @@ class GPTKeyAuthenticator {
     private static $run_as_key_owner = false;
 
     /**
-     * Validates the API key from the given request, and makes its owner, if any, the current user.
-     *
-     * @deprecated It knows nothing of levels, or of an owner who may no longer sign in: use grantFor()
-     *
-     * @param HTTPRequest $request
-     * @return bool True if authentication succeeds; false otherwise.
-     */
-    public static function authenticate(HTTPRequest $request): bool {
-        $key = static::keyFor($request);
-
-        if ($key && $key->Owner()->exists()) {
-            Security::setCurrentUser($key->Owner());
-        }
-
-        return (bool) $key;
-    }
-
-    /**
      * The valid key the request carries, or null.
      *
      * Accepts a Bearer token (`Authorization: Bearer <token>`). A key in the query string would end up in access
      * logs and Referer headers, so `?key=` is read only when `allow_query_key` is turned on.
      */
-    public static function keyFor(HTTPRequest $request): ?GPTKey {
+    public static function keyFor(HTTPRequest $request): ?MCPKey {
         $authHeader = $request->getHeader('Authorization');
         $token = null;
 
@@ -75,8 +53,8 @@ class GPTKeyAuthenticator {
             return null;
         }
 
-        $key = GPTKey::get()->filter([
-            'KeyHash' => GPTKey::hashKey($token),
+        $key = MCPKey::get()->filter([
+            'KeyHash' => MCPKey::hashKey($token),
             'IsActive' => true,
         ])->first();
 
@@ -106,14 +84,14 @@ class GPTKeyAuthenticator {
     /**
      * The link whose access token the request carries, in its header only, or null.
      */
-    private static function linkFor(HTTPRequest $request): ?GPTKey {
+    private static function linkFor(HTTPRequest $request): ?MCPKey {
         $header = (string) $request->getHeader('Authorization');
         if (!str_starts_with($header, 'Bearer ')) {
             return null;
         }
         $now = DBDatetime::now()->getTimestamp();
-        $link = GPTKey::get()->filter([
-            'OAuthAccessHash' => GPTKey::hashKey(trim(substr($header, 7))),
+        $link = MCPKey::get()->filter([
+            'OAuthAccessHash' => MCPKey::hashKey(trim(substr($header, 7))),
             'OAuthExpires:GreaterThan' => date('Y-m-d H:i:s', $now),
         ])->first();
         if (!$link || !$link->isValid()) {

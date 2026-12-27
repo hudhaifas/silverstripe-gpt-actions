@@ -1,18 +1,18 @@
 <?php
 
-namespace GptActions\Tests;
+namespace Hudhaifas\MCP\Tests;
 
-use GptActions\Controller\MCPController;
-use GptActions\Mcp\Grant;
-use GptActions\Model\GPTKey;
-use GptActions\Security\GPTKeyAuthenticator;
-use GptActions\Tests\MCPControllerTest\AdminTool;
-use GptActions\Tests\MCPControllerTest\BrokenMetrics;
-use GptActions\Tests\MCPControllerTest\EchoTool;
-use GptActions\Tests\MCPControllerTest\RenameGroupTool;
-use GptActions\Tests\MCPControllerTest\UndeclaredTool;
-use GptActions\Tests\MCPControllerTest\WriteTool;
-use GptActions\Util\GPTActionRegistry;
+use Hudhaifas\MCP\Controller\MCPController;
+use Hudhaifas\MCP\Grant;
+use Hudhaifas\MCP\Model\MCPKey;
+use Hudhaifas\MCP\Security\KeyAuthenticator;
+use Hudhaifas\MCP\Tests\MCPControllerTest\AdminTool;
+use Hudhaifas\MCP\Tests\MCPControllerTest\BrokenMetrics;
+use Hudhaifas\MCP\Tests\MCPControllerTest\EchoTool;
+use Hudhaifas\MCP\Tests\MCPControllerTest\RenameGroupTool;
+use Hudhaifas\MCP\Tests\MCPControllerTest\UndeclaredTool;
+use Hudhaifas\MCP\Tests\MCPControllerTest\WriteTool;
+use Hudhaifas\MCP\ToolRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\AbstractLogger;
 use Psr\Log\LoggerInterface;
@@ -35,28 +35,28 @@ class MCPControllerTest extends FunctionalTest
     {
         parent::setUp();
         $this->logOut();
-        Config::modify()->set(GPTActionRegistry::class, 'available_actions', [
+        Config::modify()->set(ToolRegistry::class, 'available_actions', [
             'Echo' => EchoTool::class,
             'AdminOnly' => AdminTool::class,
             'Undeclared' => UndeclaredTool::class,
             'Change' => WriteTool::class,
             'AdminChange' => WriteTool::class,
         ]);
-        Config::modify()->set(GPTActionRegistry::class, 'admin_only', ['AdminChange']);
+        Config::modify()->set(ToolRegistry::class, 'admin_only', ['AdminChange']);
         // The site's own line of configuration, ahead of the CMS's catch-all
         Config::modify()->set(Director::class, 'rules', ['mcp//$Action' => MCPController::class] + Director::config()->get('rules'));
         WriteTool::$runs = 0;
         Config::modify()->set(MCPController::class, 'server_name', 'stamps');
         Config::modify()->set(MCPController::class, 'server_title', 'Stamp collectors');
         Config::modify()->set(MCPController::class, 'instructions', 'A site about stamps.');
-        Config::modify()->set(GPTKeyAuthenticator::class, 'allow_query_key', false);
-        Config::modify()->set(GPTKeyAuthenticator::class, 'run_as_key_owner', false);
+        Config::modify()->set(KeyAuthenticator::class, 'allow_query_key', false);
+        Config::modify()->set(KeyAuthenticator::class, 'run_as_key_owner', false);
     }
 
     private function key(string $plain, ?string $permission = null, array $fields = []): string
     {
         $owner = $permission ? $this->createMemberWithPermission($permission) : null;
-        GPTKey::create($fields + ['Title' => $plain, 'Key' => $plain, 'IsActive' => true, 'OwnerID' => $owner?->ID ?? 0])->write();
+        MCPKey::create($fields + ['Title' => $plain, 'Key' => $plain, 'IsActive' => true, 'OwnerID' => $owner?->ID ?? 0])->write();
 
         return $plain;
     }
@@ -124,7 +124,7 @@ class MCPControllerTest extends FunctionalTest
     {
         $key = $this->key('k');
         $this->assertSame(401, $this->send(null, 'ping', [], "mcp/call?key=$key")->getStatusCode());
-        Config::modify()->set(GPTKeyAuthenticator::class, 'allow_query_key', true);
+        Config::modify()->set(KeyAuthenticator::class, 'allow_query_key', true);
         $this->assertSame(200, $this->send(null, 'ping', [], "mcp/call?key=$key")->getStatusCode());
     }
 
@@ -146,7 +146,7 @@ class MCPControllerTest extends FunctionalTest
     #[DataProvider('provideLevels')]
     public function testLevels(?string $permission, ?string $access, bool $asOwner, array $expected): void
     {
-        Config::modify()->set(GPTKeyAuthenticator::class, 'run_as_key_owner', $asOwner);
+        Config::modify()->set(KeyAuthenticator::class, 'run_as_key_owner', $asOwner);
         $key = $this->key('k', $permission, $access ? ['Access' => $access] : []);
 
         $this->assertSame($expected, $this->names($key));
@@ -166,11 +166,11 @@ class MCPControllerTest extends FunctionalTest
 
     public function testEachKeyActsAsItsOwnMember(): void
     {
-        Config::modify()->set(GPTKeyAuthenticator::class, 'run_as_key_owner', true);
+        Config::modify()->set(KeyAuthenticator::class, 'run_as_key_owner', true);
         foreach (['a' => 'ADMIN', 'b' => 'CMS_ACCESS_CMSMain'] as $key => $permission) {
             $this->key($key, $permission);
             $member = $this->tool($key, 'Echo', ['Text' => 'x'])['result']['structuredContent']['Member'];
-            $this->assertSame(GPTKey::get()->find('Title', $key)->OwnerID, $member);
+            $this->assertSame(MCPKey::get()->find('Title', $key)->OwnerID, $member);
         }
     }
 
@@ -202,12 +202,12 @@ class MCPControllerTest extends FunctionalTest
     {
         $this->key('k', 'CMS_ACCESS_CMSMain', ['Access' => 'Write']);
         $status = fn() => $this->send('k', 'tools/list')->getStatusCode();
-        $owner = Member::get()->byID(GPTKey::get()->find('Title', 'k')->OwnerID);
+        $owner = Member::get()->byID(MCPKey::get()->find('Title', 'k')->OwnerID);
         $owner->LockedOutUntil = '2999-01-01 00:00:00';
         $owner->write();
         $this->assertSame(200, $status(), 'its owner is only a note while it acts as no one');
 
-        Config::modify()->set(GPTKeyAuthenticator::class, 'run_as_key_owner', true);
+        Config::modify()->set(KeyAuthenticator::class, 'run_as_key_owner', true);
         $this->assertSame(401, $status());
         $owner->LockedOutUntil = null;
         $owner->write();
@@ -218,8 +218,8 @@ class MCPControllerTest extends FunctionalTest
 
     public function testAToolChecksItsOwnRecord(): void
     {
-        Config::modify()->set(GPTKeyAuthenticator::class, 'run_as_key_owner', true);
-        Config::modify()->merge(GPTActionRegistry::class, 'available_actions', ['RenameGroup' => RenameGroupTool::class]);
+        Config::modify()->set(KeyAuthenticator::class, 'run_as_key_owner', true);
+        Config::modify()->merge(ToolRegistry::class, 'available_actions', ['RenameGroup' => RenameGroupTool::class]);
         $group = Group::create(['Title' => 'Old']);
         $group->write();
         $rename = fn(string $key) => $this->tool($key, 'RenameGroup', ['ID' => $group->ID, 'Title' => $key])['result'];
@@ -233,12 +233,12 @@ class MCPControllerTest extends FunctionalTest
 
     public function testAFailureBeforeTheToolsSaysNothing(): void
     {
-        Injector::inst()->registerService(new class extends GPTKeyAuthenticator {
+        Injector::inst()->registerService(new class extends KeyAuthenticator {
             public function grantFor(HTTPRequest $request): ?Grant
             {
                 throw new RuntimeException('SELECT secret');
             }
-        }, GPTKeyAuthenticator::class);
+        }, KeyAuthenticator::class);
         $log = new class extends AbstractLogger {
             public string $text = '';
             public function log($level, $message, array $context = []): void
@@ -259,25 +259,6 @@ class MCPControllerTest extends FunctionalTest
     {
         $tools = json_decode($this->get('mcp/manifest')->getBody(), true)['tools'];
         $this->assertSame(['Echo', 'Undeclared', 'Change'], array_column($tools, 'name'));
-    }
-
-    public function testTheGetEndpointOnlyReadsWhatAnyoneMay(): void
-    {
-        Config::modify()->set(GPTKeyAuthenticator::class, 'run_as_key_owner', true);
-        $key = $this->key('k', 'ADMIN', ['Access' => 'Write']);
-        $get = fn(string $url) => $this->get($url, null, ['Authorization' => "Bearer $key"]);
-
-        $answer = json_decode($get('gpt/action/Echo?Text=x&Times=3')->getBody(), true)['result'];
-        $this->assertSame(['Text' => 'x', 'Times' => 3, 'Member' => null], $answer);
-        foreach (['AdminOnly', 'Undeclared', 'Change', 'AdminChange'] as $name) {
-            $this->assertSame(404, $get("gpt/action/$name")->getStatusCode(), $name);
-        }
-        $this->assertSame(0, WriteTool::$runs);
-        $this->assertSame(500, $get('gpt/action/Echo?Text=x&Times=99')->getStatusCode());
-        $this->assertStringNotContainsString('secret', $get('gpt/action/Echo?Text=break')->getBody());
-
-        $paths = json_decode($this->get('gpt/openapi')->getBody(), true)['paths'];
-        $this->assertSame(['/gpt/action/Echo'], array_keys($paths));
     }
 
     public function testHintsAndSchema(): void

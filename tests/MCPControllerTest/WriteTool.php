@@ -1,9 +1,9 @@
 <?php
 
-namespace GptActions\Tests\MCPControllerTest;
+namespace Hudhaifas\MCP\Tests\MCPControllerTest;
 
-use GptActions\Mcp\Grant;
-use GptActions\Mcp\Tool;
+use Hudhaifas\MCP\Grant;
+use Hudhaifas\MCP\Tool;
 use SilverStripe\Dev\TestOnly;
 
 /** Changes data, for administrators or not, as the test registers it */

@@ -1,6 +1,6 @@
 <?php
 
-namespace GptActions\Tests\OAuthControllerTest;
+namespace Hudhaifas\MCP\Tests\OAuthControllerTest;
 
 use RuntimeException;
 use SilverStripe\Core\Extension;

@@ -1,13 +1,11 @@
 <?php
 
-namespace GptActions\Mcp;
+namespace Hudhaifas\MCP;
 
 use Exception;
-use GptActions\Controller\OAuthController;
-use GptActions\Util\GPTActionRegistry;
+use Hudhaifas\MCP\Controller\OAuthController;
 use Mcp\Schema\Tool as ToolDefinition;
 use Mcp\Schema\ToolAnnotations;
-use Mcp\Server\Capability\Discovery\SchemaValidator;
 use Mcp\Server\ClientGateway;
 use Mcp\Server\Exception\ToolCallException;
 use Mcp\Server\Handler\ToolHandlerInterface;
@@ -66,17 +64,6 @@ class RegisteredTool implements ToolHandlerInterface
         }
     }
 
-    /** Runs it, for a caller that doesn't come through the SDK: checks the arguments first */
-    public function checkAndRun(array $arguments): mixed
-    {
-        $errors = (new SchemaValidator())->validateAgainstJsonSchema((object) $arguments, $this->inputSchema());
-        if ($errors) {
-            throw new ToolException(implode(' ', array_column($errors, 'message')));
-        }
-
-        return $this->run($arguments);
-    }
-
     /** @throws ToolException the only failure it lets out, with a text that is for the caller to read */
     private function run(array $arguments): mixed
     {
@@ -85,7 +72,7 @@ class RegisteredTool implements ToolHandlerInterface
             $key->spend(max(1, count((array) ($arguments[$this->tool['counts'] ?? ''] ?? []))));
         }
         try {
-            $result = GPTActionRegistry::call($this->tool['name'], $arguments);
+            $result = ToolRegistry::call($this->tool['name'], $arguments);
         } catch (Throwable $e) {
             // The name only: the arguments, and what an unexpected error says, may be private
             Injector::inst()->get(LoggerInterface::class)

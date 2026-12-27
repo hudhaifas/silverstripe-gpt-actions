@@ -1,6 +1,6 @@
 <?php
 
-namespace GptActions\Security;
+namespace Hudhaifas\MCP\Security;
 
 use InvalidArgumentException;
 use SilverStripe\Core\Injector\Injector;

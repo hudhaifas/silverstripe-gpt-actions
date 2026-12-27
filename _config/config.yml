@@ -1,7 +1,7 @@
 ---
-Name: gpt-configs
+Name: mcp-legacy
 ---
-
-SilverStripe\SiteConfig\SiteConfig:
-  extensions:
-    - GptActions\Extension\GPTSiteConfigExtension
+# Keys saved while the module was hudhaifas/silverstripe-gpt-actions
+SilverStripe\Dev\Command\DbBuild:
+  classname_value_remapping:
+    'GptActions\Model\GPTKey': 'Hudhaifas\MCP\Model\MCPKey'

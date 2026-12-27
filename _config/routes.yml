@@ -1,7 +1,0 @@
----
-Name: gpt-routes
-After: framework/routes#rootroutes
----
-SilverStripe\Control\Director:
-  rules:
-    'gpt//$Action': 'GptActions\Controller\GPTController'

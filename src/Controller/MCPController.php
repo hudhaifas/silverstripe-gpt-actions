@@ -1,10 +1,10 @@
 <?php
 
-namespace GptActions\Controller;
+namespace Hudhaifas\MCP\Controller;
 
-use GptActions\Mcp\Grant;
-use GptActions\Security\GPTKeyAuthenticator;
-use GptActions\Util\GPTActionRegistry;
+use Hudhaifas\MCP\Grant;
+use Hudhaifas\MCP\Security\KeyAuthenticator;
+use Hudhaifas\MCP\ToolRegistry;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
@@ -37,8 +37,8 @@ use Throwable;
  *
  *   SilverStripe\Control\Director:
  *     rules:
- *       'mcp//$Action': 'GptActions\Controller\MCPController'
- *   GptActions\Controller\MCPController:
+ *       'mcp//$Action': 'Hudhaifas\MCP\Controller\MCPController'
+ *   Hudhaifas\MCP\Controller\MCPController:
  *     server_name: 'my-site'
  *     server_title: 'My Site'
  *     instructions: 'What the site is and what its records are.'
@@ -74,7 +74,7 @@ class MCPController extends Controller
 
     public function manifest(): HTTPResponse
     {
-        $tools = array_map(fn($tool) => $tool->definition(), array_values(GPTActionRegistry::toolsFor(new Grant(null, true))));
+        $tools = array_map(fn($tool) => $tool->definition(), array_values(ToolRegistry::toolsFor(new Grant(null, true))));
 
         return $this->json(200, ['tools' => $tools]);
     }
@@ -87,7 +87,7 @@ class MCPController extends Controller
             if ($request->getHeader('Origin')) {
                 // Only a browser page sends it, and none may drive this, its own site's included
                 $response = $this->error(403, -32600, 'Not for browsers.');
-            } elseif ($grant = GPTKeyAuthenticator::singleton()->grantFor($request)) {
+            } elseif ($grant = KeyAuthenticator::singleton()->grantFor($request)) {
                 // Only the key decides who acts, never a session that came with the request
                 $response = $grant->act(fn() => $this->serve($request, $grant));
             } else {
@@ -152,7 +152,7 @@ class MCPController extends Controller
             ->setInstructions($config->get('instructions') ?: null)
             // All the tools in one page
             ->setPaginationLimit(1000);
-        foreach (GPTActionRegistry::toolsFor($grant) as $tool) {
+        foreach (ToolRegistry::toolsFor($grant) as $tool) {
             $server->add($tool->definition(), $tool);
         }
 

@@ -1,14 +1,14 @@
 <?php
 
-namespace GptActions\Mcp;
+namespace Hudhaifas\MCP;
 
-use GptActions\Model\GPTKey;
+use Hudhaifas\MCP\Model\MCPKey;
 use SilverStripe\Security\Member;
 use SilverStripe\Security\Permission;
 
 /**
  * What one request may do: the member it acts for, if any, and whether it may change data. It comes from the credential the
- * request carried (GPTKeyAuthenticator::grantFor()), never from the browser's session.
+ * request carried (KeyAuthenticator::grantFor()), never from the browser's session.
  */
 class Grant
 {
@@ -17,7 +17,7 @@ class Grant
     public function __construct(
         public readonly ?Member $member = null,
         public readonly bool $write = false,
-        public readonly ?GPTKey $key = null
+        public readonly ?MCPKey $key = null
     ) {
     }
 

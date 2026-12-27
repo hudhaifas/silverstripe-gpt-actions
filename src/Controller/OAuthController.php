@@ -1,9 +1,9 @@
 <?php
 
-namespace GptActions\Controller;
+namespace Hudhaifas\MCP\Controller;
 
-use GptActions\Model\GPTKey;
-use GptActions\Security\OAuthClient;
+use Hudhaifas\MCP\Model\MCPKey;
+use Hudhaifas\MCP\Security\OAuthClient;
 use InvalidArgumentException;
 use SilverStripe\CMS\Controllers\ModelAsController;
 use SilverStripe\Control\Controller;
@@ -21,7 +21,7 @@ use Throwable;
 /**
  * Lets a member connect ChatGPT, Claude or another assistant to their account themselves: OAuth 2.1, by authorization code with
  * PKCE. Signing in is Silverstripe's own page, so every way to sign in that the site has works here, with nothing to set up.
- * Each connection (a link) is a GPTKey of the member's.
+ * Each connection (a link) is a MCPKey of the member's.
  *
  *   GET  /.well-known/oauth-protected-resource[/mcp]  where to ask for access to the MCP server (RFC 9728)
  *   GET  /.well-known/oauth-authorization-server      the addresses below (RFC 8414)
@@ -36,11 +36,11 @@ use Throwable;
  *
  *   SilverStripe\Control\Director:
  *     rules:
- *       'oauth2//$Action': 'GptActions\Controller\OAuthController'
- *       '.well-known//$Action/$A/$B': 'GptActions\Controller\OAuthController'
+ *       'oauth2//$Action': 'Hudhaifas\MCP\Controller\OAuthController'
+ *       '.well-known//$Action/$A/$B': 'Hudhaifas\MCP\Controller\OAuthController'
  *
  * What the member agrees to is the site's: the levels it offers and its own choices in the configuration below, the words in
- * its language files, the look in its theme (templates/GptActions/Controller/Layout/OAuthController_*.ss).
+ * its language files, the look in its theme (templates/Hudhaifas/MCP/Controller/Layout/OAuthController_*.ss).
  *
  * An extension may implement onAfterLink($key) and onAfterUnlink($key), to measure use.
  */
@@ -50,7 +50,7 @@ class OAuthController extends Controller
     private static $allow_write = true;
 
     /**
-     * @config The site's own choices, each a Boolean column it adds to GPTKey, such as being measured or its cookies. Unticked
+     * @config The site's own choices, each a Boolean column it adds to MCPKey, such as being measured or its cookies. Unticked
      * until the member ticks it, and theirs to change on the connections page. Its words are this class's language keys
      * under the column's name, and that name with _HELP
      */
@@ -225,7 +225,7 @@ class OAuthController extends Controller
 
         $code = OAuthClient::encode(random_bytes(32));
         $options = array_map(fn($name) => $request->postVar($name) === '1', array_combine($names = self::config()->get('consent_options'), $names));
-        GPTKey::create($options + [
+        MCPKey::create($options + [
             'Title' => $client->name,
             'OwnerID' => $member->ID,
             // Known to no one: a link has only its tokens
@@ -236,7 +236,7 @@ class OAuthController extends Controller
             'Access' => in_array($request->postVar('access'), $levels, true) ? $request->postVar('access') : reset($levels),
             'OAuthClientID' => $asked['client_id'],
             'OAuthRedirectURI' => $redirect,
-            'OAuthCodeHash' => GPTKey::hashKey($code),
+            'OAuthCodeHash' => MCPKey::hashKey($code),
             'OAuthCodeChallenge' => $asked['code_challenge'],
             'OAuthCodeExpires' => self::in(self::CODE_SECONDS),
         ])->write();
@@ -255,9 +255,9 @@ class OAuthController extends Controller
         }
 
         if ($asked['grant_type'] === 'authorization_code') {
-            $code = ['OAuthCodeHash' => GPTKey::hashKey($asked['code'])];
+            $code = ['OAuthCodeHash' => MCPKey::hashKey($asked['code'])];
             $spent = ['OAuthCodeHash' => null];
-            $key = GPTKey::get()->filter($code)->first();
+            $key = MCPKey::get()->filter($code)->first();
             $good = $key
                 && $key->OAuthCodeExpires > self::in(0)
                 && $key->OAuthClientID === $asked['client_id']
@@ -281,15 +281,15 @@ class OAuthController extends Controller
         }
 
         if ($asked['grant_type'] === 'refresh_token') {
-            $current = ['OAuthRefreshHash' => GPTKey::hashKey($asked['refresh_token']), 'IsActive' => 1];
-            $key = GPTKey::get()->filter($current)->first();
+            $current = ['OAuthRefreshHash' => MCPKey::hashKey($asked['refresh_token']), 'IsActive' => 1];
+            $key = MCPKey::get()->filter($current)->first();
             $family = strstr($asked['refresh_token'], '.', true) ?: '';
             $good = $key && $key->isValid() && $key->OAuthClientID === $asked['client_id'] && $key->activeOwner();
             $response = $good ? $this->issue($key, [], $current, $family) : null;
             if ($response?->getStatusCode() === 200) {
                 return $response;
             }
-            if ((!$key || $good) && $family && $used = GPTKey::get()->find('OAuthFamilyHash', GPTKey::hashKey($family))) {
+            if ((!$key || $good) && $family && $used = MCPKey::get()->find('OAuthFamilyHash', MCPKey::hashKey($family))) {
                 // Used before, or by another at this moment. Two have it, and which is the assistant can't be told: the link
                 // ends (RFC 9700, 4.14.2)
                 $this->disconnect($used);
@@ -302,15 +302,15 @@ class OAuthController extends Controller
     }
 
     /** New tokens in the place of the old, if what was given for them hasn't been used meanwhile */
-    private function issue(GPTKey $key, array $set, array $where, string $family = ''): HTTPResponse
+    private function issue(MCPKey $key, array $set, array $where, string $family = ''): HTTPResponse
     {
         $access = OAuthClient::encode(random_bytes(32));
         $family = $family ?: OAuthClient::encode(random_bytes(32));
         $refresh = $family . '.' . OAuthClient::encode(random_bytes(32));
         $issued = $key->swap($set + [
-            'OAuthAccessHash' => GPTKey::hashKey($access),
-            'OAuthRefreshHash' => GPTKey::hashKey($refresh),
-            'OAuthFamilyHash' => GPTKey::hashKey($family),
+            'OAuthAccessHash' => MCPKey::hashKey($access),
+            'OAuthRefreshHash' => MCPKey::hashKey($refresh),
+            'OAuthFamilyHash' => MCPKey::hashKey($family),
             'OAuthExpires' => self::in(self::ACCESS_SECONDS),
         ], $where);
 
@@ -335,8 +335,8 @@ class OAuthController extends Controller
     /** The same answer whether or not it knew the token */
     public function revoke(HTTPRequest $request): HTTPResponse
     {
-        $hash = GPTKey::hashKey((string) $request->postVar('token'));
-        $key = GPTKey::get()->filterAny(['OAuthRefreshHash' => $hash, 'OAuthAccessHash' => $hash])->first();
+        $hash = MCPKey::hashKey((string) $request->postVar('token'));
+        $key = MCPKey::get()->filterAny(['OAuthRefreshHash' => $hash, 'OAuthAccessHash' => $hash])->first();
         if ($key) {
             $this->disconnect($key);
         }
@@ -352,7 +352,7 @@ class OAuthController extends Controller
         if (!$member) {
             return Security::permissionFailure($this);
         }
-        $links = GPTKey::get()->filter(['OwnerID' => $member->ID, 'IsActive' => true])->exclude('OAuthClientID', [null, '']);
+        $links = MCPKey::get()->filter(['OwnerID' => $member->ID, 'IsActive' => true])->exclude('OAuthClientID', [null, '']);
         $options = self::config()->get('consent_options');
 
         if ($request->isPOST()) {
@@ -383,7 +383,7 @@ class OAuthController extends Controller
     }
 
     /** At once, and for good. Its tokens go with it, so a refresh at the same moment brings nothing back */
-    private function disconnect(GPTKey $key): void
+    private function disconnect(MCPKey $key): void
     {
         if ($key->swap(['IsActive' => 0, 'OAuthAccessHash' => null, 'OAuthRefreshHash' => null], ['IsActive' => 1])) {
             $this->tell('onAfterUnlink', $key);
@@ -391,7 +391,7 @@ class OAuthController extends Controller
     }
 
     /** It is done and can't be told again, so an extension that fails doesn't fail the answer */
-    private function tell(string $hook, GPTKey $key): void
+    private function tell(string $hook, MCPKey $key): void
     {
         try {
             $this->extend($hook, $key);
