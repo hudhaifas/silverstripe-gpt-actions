@@ -2,10 +2,12 @@
 
 namespace GptActions\Security;
 
+use GptActions\Mcp\Grant;
 use GptActions\Model\GPTKey;
 
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Core\Config\Configurable;
+use SilverStripe\Core\Injector\Injectable;
 use SilverStripe\Security\Security;
 
 /**
@@ -17,6 +19,7 @@ use SilverStripe\Security\Security;
 class GPTKeyAuthenticator {
 
     use Configurable;
+    use Injectable;
 
     /**
      * @config
@@ -26,43 +29,77 @@ class GPTKeyAuthenticator {
     private static $allow_query_key = false;
 
     /**
-     * Validates the API key from the given request.
+     * @config
+     * Whether an MCP call made with a key acts as the key's owner, with all the owner's rights. Off by default: the key
+     * says who may call, and its tools read what any visitor may. Turn it on where the tools need a member (a blog's
+     * author), and give the key to a member who has only the rights they need.
+     */
+    private static $run_as_key_owner = false;
+
+    /**
+     * Validates the API key from the given request, and makes its owner, if any, the current user.
      *
-     * Accepts a Bearer token (`Authorization: Bearer <token>`). A key in the query string would end up in access
-     * logs and Referer headers, so `?key=` is read only when `allow_query_key` is turned on.
-     *
-     * If valid, optionally sets the authenticated Member via SilverStripe's Security::setCurrentUser().
+     * @deprecated It knows nothing of levels, or of an owner who may no longer sign in: use grantFor()
      *
      * @param HTTPRequest $request
      * @return bool True if authentication succeeds; false otherwise.
      */
     public static function authenticate(HTTPRequest $request): bool {
+        $key = static::keyFor($request);
+
+        if ($key && $key->Owner()->exists()) {
+            Security::setCurrentUser($key->Owner());
+        }
+
+        return (bool) $key;
+    }
+
+    /**
+     * The valid key the request carries, or null.
+     *
+     * Accepts a Bearer token (`Authorization: Bearer <token>`). A key in the query string would end up in access
+     * logs and Referer headers, so `?key=` is read only when `allow_query_key` is turned on.
+     */
+    public static function keyFor(HTTPRequest $request): ?GPTKey {
         $authHeader = $request->getHeader('Authorization');
         $token = null;
 
-        // Extract token from Authorization header
         if ($authHeader && str_starts_with($authHeader, 'Bearer ')) {
             $token = trim(substr($authHeader, 7));
         } elseif (static::config()->get('allow_query_key')) {
-            $token = trim((string) $request->getVar('key'));
+            $token = $request->getVar('key');
         }
 
-if ($token) {
-            $key = GPTKey::get()->filter([
-                'KeyHash' => GPTKey::hashKey($token),
-                'IsActive' => true,
-            ])->first();
+        if (!is_string($token) || $token === '') {
+            return null;
+        }
 
-            if ($key && $key->isValid()) {
-                // Set the current user context if linked
-                if ($key->OwnerID && $key->Owner()) {
-                    Security::setCurrentUser($key->Owner());
-                }
+        $key = GPTKey::get()->filter([
+            'KeyHash' => GPTKey::hashKey($token),
+            'IsActive' => true,
+        ])->first();
 
-                return true;
+        return $key && $key->isValid() ? $key : null;
+    }
+
+    /**
+     * What an MCP request may do, by the key it carries, or null when it carries no valid one. It acts for the key's owner
+     * with `run_as_key_owner`, if it has one, else for no one.
+     */
+    public function grantFor(HTTPRequest $request): ?Grant {
+        $key = static::keyFor($request);
+        if (!$key) {
+            return null;
+        }
+        $owner = null;
+        if ($key->OwnerID && static::config()->get('run_as_key_owner')) {
+            $owner = $key->Owner();
+            // A key ends with its member: once deleted, or while Silverstripe wouldn't let them sign in
+            if (!$owner->exists() || !$owner->canLogin()) {
+                return null;
             }
         }
 
-        return false;
+        return new Grant($owner, $key->Access === 'Write', $key);
     }
 }

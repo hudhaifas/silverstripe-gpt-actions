@@ -3,17 +3,26 @@
 namespace GptActions\Util;
 
 use Exception;
+use GptActions\Mcp\Grant;
+use GptActions\Mcp\RegisteredTool;
 use SilverStripe\Core\Config\Config;
 
 /**
  * GPTActionRegistry is a utility class that manages registration and execution
  * of custom GPT-compatible actions configured via YAML.
  *
- * Each action must be a class with:
+ * Each action must be a class with (extend GptActions\Mcp\Tool, which says what goes in each):
  *   - a static `run(array $params)` method to perform the logic.
- *   - a static `describe()` method to return OpenAPI-compatible metadata.
+ *   - a static `describe()` method to return its name, description, level and parameters.
  */
 class GPTActionRegistry {
+
+    /**
+     * @config
+     * Names of tools this site keeps for administrators over MCP, whatever the tools say of themselves. It can only
+     * restrict: a tool that is for administrators stays so.
+     */
+    private static $admin_only = [];
 
     /**
      * Retrieves the list of available actions defined in YAML config.
@@ -25,7 +34,25 @@ class GPTActionRegistry {
     }
 
     /**
-     * Executes a registered action by its method name, passing given parameters.
+     * The tools a request may be given, by name: the one place where the levels are applied. Whatever answers a request
+     * lists and runs these only.
+     *
+     * @return RegisteredTool[]
+     */
+    public static function toolsFor(Grant $grant): array {
+        $tools = [];
+        foreach (self::manifest() as $tool) {
+            if ($grant->allows($tool)) {
+                $tools[$tool['name']] = new RegisteredTool($tool);
+            }
+        }
+
+        return $tools;
+    }
+
+    /**
+     * Executes a registered action by its method name, passing given parameters. It checks nothing: a request goes through
+     * toolsFor().
      *
      * @param string $method  The action method name (e.g., "SearchPeople").
      * @param array  $params  Parameters to pass to the action's run method.
@@ -65,12 +92,30 @@ class GPTActionRegistry {
     public static function manifest(): array {
         $manifest = [];
 
-        foreach (self::getActions() as $method => $actionClass) {
-            if (method_exists($actionClass, 'describe')) {
-                $manifest[] = $actionClass::describe();
+        foreach (array_keys(self::getActions()) as $method) {
+            if ($description = self::describe($method)) {
+                $manifest[] = $description;
             }
         }
 
         return $manifest;
+    }
+
+    /**
+     * One action's describe(), under the name it is registered with, or null when there is none.
+     */
+    public static function describe(string $method): ?array {
+        $actionClass = self::getActions()[$method] ?? null;
+
+        if (!$actionClass || !method_exists($actionClass, 'describe')) {
+            return null;
+        }
+
+        $description = ['name' => $method] + $actionClass::describe();
+        if (in_array($method, Config::inst()->get(self::class, 'admin_only') ?? [], true)) {
+            $description['admin'] = true;
+        }
+
+        return $description;
     }
 }

@@ -1,9 +1,9 @@
 {
     "name": "hudhaifas/silverstripe-gpt-actions",
-    "description": "Expose secure server-side actions to ChatGPT via OpenAPI and expirable API keys.",
+    "description": "An MCP server for SilverStripe: expose your site's tools to ChatGPT, Claude and other assistants.",
     "type": "silverstripe-vendormodule",
     "homepage": "https://github.com/hudhaifas/silverstripe-gpt-actions",
-    "keywords": ["silverstripe", "chatgpt", "gpt", "openai", "genai", "bot"],
+    "keywords": ["silverstripe", "mcp", "chatgpt", "claude", "gpt", "openai", "genai", "bot"],
     "license": "MIT",
     "authors": [
         {
@@ -17,11 +17,21 @@
     "require": {
         "php": "^8.3",
         "silverstripe/framework": "^6",
-        "silverstripe/cms": "^6"
+        "silverstripe/cms": "^6",
+        "guzzlehttp/psr7": "^2.0",
+        "mcp/sdk": "^0.10"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.5"
     },
     "autoload": {
         "psr-4": {
             "GptActions\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "GptActions\\Tests\\": "tests/"
         }
     }
 }

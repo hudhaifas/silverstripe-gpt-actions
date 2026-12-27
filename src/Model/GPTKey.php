@@ -34,6 +34,7 @@ class GPTKey extends DataObject {
         'KeyHash' => 'Varchar(64)',
         'KeyPrefix' => 'Varchar(8)',
         'IsActive' => 'Boolean',
+        'Access' => "Enum('Read,Write','Read')", // over MCP: a Read key is never given a tool that changes data
         'ExpiresAt' => 'Datetime'
     ];
 
@@ -53,6 +54,7 @@ class GPTKey extends DataObject {
         'Title' => 'Title',
         'KeyPrefix' => 'Key starts with',
         'IsActive' => 'Active?',
+        'Access' => 'Access',
         'ExpiresAt' => 'Expires At',
         'Owner.Name' => 'Owner'
     ];

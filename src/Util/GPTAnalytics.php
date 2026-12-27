@@ -4,6 +4,7 @@ namespace GptActions\Util;
 
 use SilverStripe\Core\Injector\Injectable;
 use SilverStripe\SiteConfig\SiteConfig;
+use Throwable;
 
 /**
  * GPTAnalytics
@@ -39,7 +40,11 @@ class GPTAnalytics {
      */
     public static function trackEventOnShutdown(string $eventName, array $eventParams = []): void {
         register_shutdown_function(function () use ($eventName, $eventParams) {
-            self::trackEvent($eventName, $eventParams);
+            try {
+                self::trackEvent($eventName, $eventParams);
+            } catch (Throwable) {
+                // The caller has its answer: what isn't measured must not become an error
+            }
         });
     }
 
