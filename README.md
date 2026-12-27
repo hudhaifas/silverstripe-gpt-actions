@@ -142,10 +142,13 @@ GptActions\Controller\OAuthController:
   policy_link: '/privacy'
   consent_options: ['MayMeasure']     # your own choices: tracking, cookies, anything
 GptActions\Model\GPTKey:
-  write_limit: 500                    # the records a connection may change in an hour
+  write_limit: 500                    # the changes a connection may make in an hour
   admin_write_limit: 1500
 ```
 
+* **The hourly limit** counts calls of tools that change data. A tool that changes a record for each item of a list says so with
+  `'counts' => 'Items'` in `describe()`, the name of that argument, and each item is counted. The module can't know of other
+  records a call changes.
 * **A choice of your own** is a Boolean column you add to `GPTKey` with an extension. It is a box the member ticks, never ticked
   for them, and can take back at `/oauth2/connections`. The module only keeps the answer: your code reads it, from
   `Grant::current()->key->MayMeasure`, before it does what it asked about.

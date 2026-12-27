@@ -95,14 +95,14 @@ class MCPController extends Controller
                     ->addHeader('WWW-Authenticate', OAuthController::challenge($request));
             }
         } catch (Throwable $e) {
-            $this->log($e);
+            self::log($e);
             $response = $this->error(500, -32603, 'Internal error.');
         }
         try {
             $this->extend('onAfterMcpRequest', $request, $response, $grant, $started);
         } catch (Throwable $e) {
             // The tool has run: a failure here must not read as its own, or the assistant would do it again
-            $this->log($e);
+            self::log($e);
         }
 
         return $response;
@@ -160,7 +160,7 @@ class MCPController extends Controller
     }
 
     /** Where it failed, not what it says, which may hold a query or a key */
-    private function log(Throwable $e): void
+    public static function log(Throwable $e): void
     {
         Injector::inst()->get(LoggerInterface::class)
             ->error('[MCP] ' . get_class($e) . ' at ' . basename($e->getFile()) . ':' . $e->getLine());

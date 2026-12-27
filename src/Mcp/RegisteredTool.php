@@ -82,7 +82,7 @@ class RegisteredTool implements ToolHandlerInterface
     {
         $key = Grant::current()?->key;
         if ($key?->isLink() && !$this->readOnly()) {
-            $key->spend($arguments);
+            $key->spend(max(1, count((array) ($arguments[$this->tool['counts'] ?? ''] ?? []))));
         }
         try {
             $result = GPTActionRegistry::call($this->tool['name'], $arguments);

@@ -48,6 +48,7 @@ class GPTKey extends DataObject {
         'OAuthRedirectURI' => 'Text',
         'OAuthCodeExpires' => 'Datetime',
         'OAuthRefreshHash' => 'Varchar(64)',
+        'OAuthFamilyHash' => 'Varchar(64)', // of the part that all its refresh tokens share, to know a used one
         'OAuthAccessHash' => 'Varchar(64)',
         'OAuthExpires' => 'Datetime', // of the access token
         'OAuthLastUsed' => 'Datetime',
@@ -58,12 +59,14 @@ class GPTKey extends DataObject {
     private static $indexes = [
         'OAuthCodeHash' => true,
         'OAuthRefreshHash' => true,
+        'OAuthFamilyHash' => true,
         'OAuthAccessHash' => true
     ];
 
     /**
      * @config
-     * How many records a link may add or change in an hour, and one whose member is an administrator
+     * How many changes a link may make in an hour, and one whose member is an administrator. A call of a tool that changes
+     * data is one, or as many as the items of the list the tool names in describe()'s `counts`
      */
     private static $write_limit = 500;
     private static $admin_write_limit = 1500;
@@ -224,7 +227,7 @@ class GPTKey extends DataObject {
     public function swap(array $set, array $where = []): bool {
         $assign = [];
         foreach ($set as $column => $value) {
-            $assign["\"GPTKey\".\"$column\""] = $value;
+            $assign["\"$column\""] = $value;
         }
         $conditions = [];
         foreach (['ID' => $this->ID] + $where as $column => $value) {
@@ -236,13 +239,12 @@ class GPTKey extends DataObject {
     }
 
     /**
-     * Counts a link's changes against its hour, before they are made. A tool that takes a list changes a record for each item.
+     * Counts a link's changes against its hour, before they are made.
      *
      * @throws ToolException when they would pass the limit
      */
-    public function spend(array $arguments): void {
+    public function spend(int $cost): void {
         $limit = (int) self::config()->get(Permission::checkMember($this->Owner(), 'ADMIN') ? 'admin_write_limit' : 'write_limit');
-        $cost = max([1, ...array_map('count', array_filter(array_values($arguments), fn($value) => is_array($value) && array_is_list($value)))]);
         $hour = date('Y-m-d H:00:00', DBDatetime::now()->getTimestamp());
         // MySQL assigns left to right: the count is worked out against the hour as it was, then the hour is set
         DB::prepared_query(

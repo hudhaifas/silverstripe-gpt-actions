@@ -9,6 +9,7 @@ use GptActions\Security\GPTKeyAuthenticator;
 use GptActions\Security\OAuthClient;
 use GptActions\Tests\MCPControllerTest\EchoTool;
 use GptActions\Tests\MCPControllerTest\WriteTool;
+use GptActions\Tests\OAuthControllerTest\BrokenLinkMetrics;
 use GptActions\Tests\OAuthControllerTest\ConsentExtension;
 use GptActions\Util\GPTActionRegistry;
 use InvalidArgumentException;
@@ -20,6 +21,7 @@ use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Dev\FunctionalTest;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Security\Member;
+use SilverStripe\Security\Security;
 use SilverStripe\Security\SecurityToken;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\NoPrivateNetworkHttpClient;
@@ -253,6 +255,13 @@ class OAuthControllerTest extends FunctionalTest
         }
     }
 
+    public function testASiteWithNoPageClassForSecurityStillAsks(): void
+    {
+        Config::modify()->set(Security::class, 'page_class', null);
+        $this->logInAs($this->member('alice'));
+        $this->assertStringContainsString('Connect Claude to', $this->open()->getBody());
+    }
+
     public function testNothingIsGivenWithoutTheMembersAnswer(): void
     {
         $this->assertSame('access_denied', $this->answer('alice', ['decision' => 'deny'])['error']);
@@ -285,13 +294,57 @@ class OAuthControllerTest extends FunctionalTest
         $first = $this->link('alice');
         $this->assertSame(400, $this->refresh($first['refresh_token'], ['client_id' => 'dcr.other'])->getStatusCode());
         $second = $this->json($this->refresh($first['refresh_token']));
-        $this->assertSame(400, $this->refresh($first['refresh_token'])->getStatusCode());
         $this->assertSame(401, $this->mcp($first['access_token'])->getStatusCode());
         $this->assertSame(200, $this->mcp($second['access_token'])->getStatusCode());
         DBDatetime::withFixedNow(DBDatetime::now()->getTimestamp() + 3601, function () use ($second) {
             $this->assertSame(401, $this->mcp($second['access_token'])->getStatusCode());
             $this->assertSame(200, $this->refresh($second['refresh_token'])->getStatusCode());
         });
+    }
+
+    public function testAUsedRefreshTokenEndsTheLink(): void
+    {
+        foreach ([1, 2] as $rotations) {
+            $used = $current = $this->link('alice');
+            for ($i = 0; $i < $rotations; $i++) {
+                $current = $this->json($this->refresh($current['refresh_token']));
+            }
+            $this->assertSame(200, $this->mcp($current['access_token'])->getStatusCode());
+            $this->assertSame(400, $this->refresh($used['refresh_token'])->getStatusCode());
+            $this->assertSame(401, $this->mcp($current['access_token'])->getStatusCode());
+            $this->assertSame(400, $this->refresh($current['refresh_token'])->getStatusCode());
+        }
+    }
+
+    /** One that amlineage.com gave before tokens had a family */
+    public function testAnOlderRefreshTokenIsTakenOnce(): void
+    {
+        $tokens = $this->link('alice');
+        GPTKey::get()->first()->swap(['OAuthRefreshHash' => GPTKey::hashKey('older'), 'OAuthFamilyHash' => null]);
+        $new = $this->refresh('older');
+        $this->assertSame(200, $new->getStatusCode());
+        $this->assertSame(200, $this->refresh($this->json($new)['refresh_token'])->getStatusCode());
+        $this->assertSame(400, $this->refresh('older')->getStatusCode());
+    }
+
+    public function testAVerifierIsLongEnough(): void
+    {
+        foreach (['abc', str_repeat('a', 42), str_repeat('a', 129), str_repeat('a', 43) . '+', str_repeat('a', 43) . "\n"] as $verifier) {
+            $code = $this->answer('alice', ['code_challenge' => OAuthClient::encode(hash('sha256', $verifier, true))])['code'];
+            $this->assertSame(400, $this->exchange($code, ['code_verifier' => $verifier])->getStatusCode(), $verifier);
+        }
+    }
+
+    public function testAFailingExtensionDoesNotLoseTheTokens(): void
+    {
+        OAuthController::add_extension(BrokenLinkMetrics::class);
+        try {
+            $tokens = $this->link('alice');
+            $this->assertSame(200, $this->mcp($tokens['access_token'])->getStatusCode());
+            $this->assertSame(200, $this->post('oauth2/revoke', ['token' => $tokens['access_token']])->getStatusCode());
+        } finally {
+            OAuthController::remove_extension(BrokenLinkMetrics::class);
+        }
     }
 
     public function testATokenIsNotAKey(): void
@@ -336,19 +389,22 @@ class OAuthControllerTest extends FunctionalTest
 
     public function testABlockedMembersLinkStops(): void
     {
+        $code = $this->answer('alice', [])['code'];
         $tokens = $this->link('alice');
         $alice = $this->member('alice');
         $alice->LockedOutUntil = '2999-01-01 00:00:00';
         $alice->write();
         $this->assertSame(401, $this->mcp($tokens['access_token'])->getStatusCode());
         $this->assertSame(400, $this->refresh($tokens['refresh_token'])->getStatusCode());
+        $this->assertSame(400, $this->exchange($code)->getStatusCode());
+        $this->assertSame(1, GPTKey::get()->filter('IsActive', true)->count());
     }
 
     public function testALinkMakesSoManyChangesAnHour(): void
     {
         Config::modify()->set(GPTKey::class, 'write_limit', 2);
-        $token = $this->link('alice', ['access' => 'Write'])['access_token'];
-        $key = GPTKey::get()->find('OwnerID', $this->member('alice')->ID);
+        $tokens = $this->link('alice', ['access' => 'Write']);
+        $token = $tokens['access_token'];
         $this->tool($token, 'Change');
         $this->tool($token, 'Change');
         $refused = $this->tool($token, 'Change')['result'];
@@ -356,10 +412,13 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertStringContainsString('2 changes an hour', $refused['content'][0]['text']);
         $this->assertSame(2, WriteTool::$runs);
         $this->assertArrayNotHasKey('isError', array_filter($this->tool($token, 'Echo', ['Text' => 'x'])['result']));
-        DBDatetime::withFixedNow(DBDatetime::now()->getTimestamp() + 3600, function () use ($key) {
-            $key->spend(['Relatives' => [1, 2], 'Name' => 'x']);
-            $this->expectExceptionMessage('2 changes an hour');
-            $key->spend([]);
+        DBDatetime::withFixedNow(DBDatetime::now()->getTimestamp() + 3601, function () use ($tokens) {
+            // A tool that says which list it changes counts each item, and nothing is changed past the limit
+            $token = $this->json($this->refresh($tokens['refresh_token']))['access_token'];
+            $this->assertTrue($this->tool($token, 'Change', ['Items' => [1, 2, 3]])['result']['isError']);
+            $this->tool($token, 'Change', ['Items' => [1, 2]]);
+            $this->assertSame(3, WriteTool::$runs);
+            $this->assertTrue($this->tool($token, 'Change')['result']['isError']);
         });
     }
 

@@ -5,15 +5,18 @@ namespace GptActions\Controller;
 use GptActions\Model\GPTKey;
 use GptActions\Security\OAuthClient;
 use InvalidArgumentException;
-use PageController;
+use SilverStripe\CMS\Controllers\ModelAsController;
+use SilverStripe\Control\Controller;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Control\HTTPResponse;
+use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Model\ArrayData;
 use SilverStripe\Model\List\ArrayList;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Security\Security;
 use SilverStripe\Security\SecurityToken;
+use Throwable;
 
 /**
  * Lets a member connect ChatGPT, Claude or another assistant to their account themselves: OAuth 2.1, by authorization code with
@@ -41,7 +44,7 @@ use SilverStripe\Security\SecurityToken;
  *
  * An extension may implement onAfterLink($key) and onAfterUnlink($key), to measure use.
  */
-class OAuthController extends PageController
+class OAuthController extends Controller
 {
     /** @config What a member may allow: Read, Write, or both for them to choose from */
     private static $access = ['Read', 'Write'];
@@ -259,6 +262,8 @@ class OAuthController extends PageController
                 && $key->OAuthCodeExpires > self::in(0)
                 && $key->OAuthClientID === $asked['client_id']
                 && $key->OAuthRedirectURI === $asked['redirect_uri']
+                && $key->activeOwner()
+                && preg_match('/^[\w.~-]{43,128}$/D', $asked['code_verifier'])
                 && hash_equals($key->OAuthCodeChallenge, OAuthClient::encode(hash('sha256', $asked['code_verifier'], true)));
             if (!$good) {
                 // A wrong try spends it
@@ -269,7 +274,7 @@ class OAuthController extends PageController
 
             $response = $this->issue($key, $spent + ['IsActive' => 1], $code);
             if ($response->getStatusCode() === 200) {
-                $this->extend('onAfterLink', $key);
+                $this->tell('onAfterLink', $key);
             }
 
             return $response;
@@ -278,23 +283,34 @@ class OAuthController extends PageController
         if ($asked['grant_type'] === 'refresh_token') {
             $current = ['OAuthRefreshHash' => GPTKey::hashKey($asked['refresh_token']), 'IsActive' => 1];
             $key = GPTKey::get()->filter($current)->first();
+            $family = strstr($asked['refresh_token'], '.', true) ?: '';
+            $good = $key && $key->isValid() && $key->OAuthClientID === $asked['client_id'] && $key->activeOwner();
+            $response = $good ? $this->issue($key, [], $current, $family) : null;
+            if ($response?->getStatusCode() === 200) {
+                return $response;
+            }
+            if ((!$key || $good) && $family && $used = GPTKey::get()->find('OAuthFamilyHash', GPTKey::hashKey($family))) {
+                // Used before, or by another at this moment. Two have it, and which is the assistant can't be told: the link
+                // ends (RFC 9700, 4.14.2)
+                $this->disconnect($used);
+            }
 
-            return $key && $key->isValid() && $key->OAuthClientID === $asked['client_id'] && $key->activeOwner()
-                ? $this->issue($key, [], $current)
-                : $this->refuse('invalid_grant', 'The refresh token is invalid or was revoked.');
+            return $this->refuse('invalid_grant', 'The refresh token is invalid or was revoked.');
         }
 
         return $this->refuse('unsupported_grant_type', 'Use authorization_code or refresh_token.');
     }
 
     /** New tokens in the place of the old, if what was given for them hasn't been used meanwhile */
-    private function issue(GPTKey $key, array $set, array $where): HTTPResponse
+    private function issue(GPTKey $key, array $set, array $where, string $family = ''): HTTPResponse
     {
         $access = OAuthClient::encode(random_bytes(32));
-        $refresh = OAuthClient::encode(random_bytes(32));
+        $family = $family ?: OAuthClient::encode(random_bytes(32));
+        $refresh = $family . '.' . OAuthClient::encode(random_bytes(32));
         $issued = $key->swap($set + [
             'OAuthAccessHash' => GPTKey::hashKey($access),
             'OAuthRefreshHash' => GPTKey::hashKey($refresh),
+            'OAuthFamilyHash' => GPTKey::hashKey($family),
             'OAuthExpires' => self::in(self::ACCESS_SECONDS),
         ], $where);
 
@@ -370,7 +386,17 @@ class OAuthController extends PageController
     private function disconnect(GPTKey $key): void
     {
         if ($key->swap(['IsActive' => 0, 'OAuthAccessHash' => null, 'OAuthRefreshHash' => null], ['IsActive' => 1])) {
-            $this->extend('onAfterUnlink', $key);
+            $this->tell('onAfterUnlink', $key);
+        }
+    }
+
+    /** It is done and can't be told again, so an extension that fails doesn't fail the answer */
+    private function tell(string $hook, GPTKey $key): void
+    {
+        try {
+            $this->extend($hook, $key);
+        } catch (Throwable $e) {
+            MCPController::log($e);
         }
     }
 
@@ -410,13 +436,31 @@ class OAuthController extends PageController
         $layout = __CLASS__ . "_$name";
         // For a theme with no $Layout, as when there is none
         $data['Content'] = ArrayData::create($data)->renderWith(['type' => 'Layout', $layout]);
-        $page = $this->customise($data)->renderWith([$layout, ...Security::singleton()->getTemplatesFor($name)]);
+        $page = $this->holder()->customise($data)->renderWith([$layout, ...Security::singleton()->getTemplatesFor($name)]);
 
         return HTTPResponse::create($page, $status)
             ->addHeader('Cache-Control', 'no-store')
             // No other site may put it in a frame, to have it clicked unseen
             ->addHeader('X-Frame-Options', 'DENY')
             ->addHeader('Content-Security-Policy', "frame-ancestors 'none'");
+    }
+
+    /** The site's own page around ours, when it has one, made as Security::getResponseController() does it */
+    private function holder(): Controller
+    {
+        $class = (string) Security::config()->get('page_class');
+        if (!class_exists($class)) {
+            return $this;
+        }
+        $page = Injector::inst()->create($class);
+        $page->URLSegment = 'oauth2';
+        // One of its own, so a theme that caches by ID never shows a member the page of another
+        $page->ID = -1 * random_int(1, 10000000);
+        $holder = ModelAsController::controller_for($page);
+        $holder->setRequest($this->getRequest());
+        $holder->doInit();
+
+        return $holder;
     }
 
     private function refuse(string $error, string $description): HTTPResponse
