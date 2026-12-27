@@ -5,4 +5,3 @@ After: framework/routes#rootroutes
 SilverStripe\Control\Director:
   rules:
     'gpt//$Action': 'GptActions\Controller\GPTController'
-    'mcp//$Action': 'GptActions\Controller\MCPController'

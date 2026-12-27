@@ -5,10 +5,10 @@ _An MCP server for your SilverStripe site: ChatGPT, Claude and other assistants 
 The module has the endpoint, the protocol, the keys and the access levels, and knows nothing of what your site is about. You
 write the tools, and a few lines of configuration.
 
-* An MCP server at `/mcp` ([Model Context Protocol](https://modelcontextprotocol.io), Streamable HTTP)
+* An MCP server ([Model Context Protocol](https://modelcontextprotocol.io), Streamable HTTP) on the official PHP SDK, `mcp/sdk`
 * A base class for tools, with their arguments checked before they run
 * Levels: read only, changes data, administrators only
-* Keys managed in the CMS, which can expire
+* Keys managed in the CMS, read only unless you say otherwise, which can expire
 * The older GET endpoints with an OpenAPI schema (`/gpt/openapi`) for a custom GPT
 
 > ✅ Requires SilverStripe 6 and PHP 8.3
@@ -21,10 +21,25 @@ write the tools, and a few lines of configuration.
 composer require hudhaifas/silverstripe-gpt-actions
 ````
 
-Enable the module in your SilverStripe project, then run:
+Composer asks whether to trust the plugin of `php-http/discovery`, which the SDK needs as a library only: answer no, or put
+`"php-http/discovery": false` under `config.allow-plugins`.
+
+Turn the MCP server on with a route, in your site's `_config`:
+
+```yaml
+---
+Name: my-mcp
+After: '*'
+---
+SilverStripe\Control\Director:
+  rules:
+    'mcp//$Action': 'GptActions\Controller\MCPController'
+```
+
+Then build the database:
 
 ```bash
-vendor/bin/sake dev/build flush=1
+vendor/bin/sake db:build --flush
 ```
 
 ---
@@ -86,12 +101,19 @@ GptActions\Util\GPTActionRegistry:
 
 Access is checked in two places:
 
-1. **The server, by the tool's level.** `'readOnly' => true` only reads. Anything else is listed as a tool that changes data, so
-   the assistant can ask first. `'admin' => true` is listed and run only for an administrator. A site can keep more tools for
-   administrators with `GPTActionRegistry.admin_only`, a list of names.
+1. **The server, by the tool's level and the key.** A tool the key may not have is neither listed nor run:
+
+   | The tool says | Who has it |
+   | --- | --- |
+   | `'readOnly' => true` | any valid key |
+   | anything else, or nothing | a key whose Access is "Read and change" |
+   | `'admin' => true` | as above, and only when the key acts as an administrator (`run_as_key_owner`) |
+
+   A read only key never changes data, not even an administrator's. A site can keep more tools for administrators with
+   `GPTActionRegistry.admin_only`, a list of names.
 2. **The tool, for the record it was asked for**, with `canView()` and `canEdit()`.
 
-The server also checks the arguments against `parameters` before `run()`. The person is told the text of a `ToolException`, a plain
+The server also checks the arguments against `parameters`, the same JSON Schema the assistant is given, before `run()`. The person is told the text of a `ToolException`, a plain
 `Exception` or a validation error; any other failure is only "The tool failed."
 
 ---
@@ -117,7 +139,8 @@ GptActions\Security\GPTKeyAuthenticator:
   run_as_key_owner: true
 ```
 
-An extension of `MCPController` may implement `onAfterMcpRequest()` to measure use.
+An extension of `MCPController` may implement `onAfterMcpRequest()` to measure use. For another kind of credential, replace
+`GPTKeyAuthenticator` through the Injector: its `grantFor()` says who a request acts for and whether it may change data.
 
 ---
 
@@ -125,7 +148,8 @@ An extension of `MCPController` may implement `onAfterMcpRequest()` to measure u
 
 ### `GET /gpt/action/{ActionName}?param1=value1&...`
 
-Invokes a specific action. Example:
+Invokes a specific action, as an anonymous visitor. Only tools with `'readOnly' => true` that aren't for administrators: a GET
+never changes data, whatever the key. Example:
 
 ```
 GET /gpt/action/GetEntityByID?EntityID=123
@@ -134,7 +158,7 @@ Authorization: Bearer YOUR_API_KEY
 
 ### `GET /gpt/openapi`
 
-Returns a dynamic OpenAPI 3.1 JSON schema for all registered actions.
+Returns a dynamic OpenAPI 3.1 JSON schema for the same actions.
 
 ---
 
@@ -147,6 +171,7 @@ Each key:
 * Is a 64-character token, shown once when the key is created. Only a hash is stored, so a lost key is replaced, not recovered
 * Can be linked to a `Member`
 * Can expire and/or be deactivated
+* Is read only, unless its Access is set to "Read and change"
 * Acts as an anonymous visitor, or over MCP as its owner with `run_as_key_owner`
 
 **Authentication Methods**:

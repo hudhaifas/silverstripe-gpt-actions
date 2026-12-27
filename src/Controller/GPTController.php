@@ -2,8 +2,8 @@
 
 namespace GptActions\Controller;
 
-use Exception;
-
+use GptActions\Mcp\Grant;
+use GptActions\Mcp\ToolException;
 use GptActions\Security\GPTKeyAuthenticator;
 use GptActions\Util\GPTActionRegistry;
 use GptActions\Util\GPTAnalytics;
@@ -21,6 +21,8 @@ use SilverStripe\SiteConfig\SiteConfig;
  * Supported routes:
  * - GET /gpt/openapi: Returns the OpenAPI spec for available GPT actions
  * - GET /gpt/action/{ActionName}: Executes the registered GPT action
+ *
+ * Only tools that say readOnly => true and aren't for administrators, whatever the key: a GET must not change data.
  */
 class GPTController extends Controller {
     private static $allowed_actions = [
@@ -62,6 +64,9 @@ class GPTController extends Controller {
         ];
 
         foreach (GPTActionRegistry::manifest() as $action) {
+            if (!(new Grant())->allows($action)) {
+                continue;
+            }
             $actionName = $action['name'] ?? 'UnnamedAction';
             $parameters = [];
 
@@ -153,12 +158,9 @@ class GPTController extends Controller {
      */
     public function action(HTTPRequest $request): HTTPResponse {
         // Authenticate
-        if (!GPTKeyAuthenticator::authenticate($request)) {
+        if (!GPTKeyAuthenticator::keyFor($request)) {
             return $this->httpError(401, 'Unauthorized GPT access. Missing or invalid API key.');
         }
-
-        // Actions run as an anonymous visitor, never as the key's owner
-        \SilverStripe\Security\Security::setCurrentUser(null);
 
         $actionName = $request->param('ActionName');
 
@@ -166,14 +168,19 @@ class GPTController extends Controller {
             return $this->httpError(400, 'Action name missing in URL.');
         }
 
-        $queryParams = $request->getVars();
+        // As an anonymous visitor, never as the key's owner
+        $grant = new Grant();
+        $tool = GPTActionRegistry::toolsFor($grant)[$actionName] ?? null;
+        if (!$tool) {
+            return $this->httpError(404, 'No such action.');
+        }
 
         try {
-            $result = GPTActionRegistry::call($actionName, $queryParams);
+            $result = $grant->act(fn() => $tool->checkAndRun($this->arguments($actionName, $request)));
 
             return HTTPResponse::create(json_encode(['result' => $result]))
                 ->addHeader('Content-Type', 'application/json');
-        } catch (Exception $e) {
+        } catch (ToolException $e) {
             return HTTPResponse::create(json_encode([
                 'error' => [
                     'code' => -32000,
@@ -183,5 +190,27 @@ class GPTController extends Controller {
                 ->addHeader('Content-Type', 'application/json')
                 ->setStatusCode(500);
         }
+    }
+
+    /**
+     * The action's own parameters from the query string, where everything is text, in the types they were declared with.
+     */
+    private function arguments(string $actionName, HTTPRequest $request): array {
+        $parameters = GPTActionRegistry::describe($actionName)['parameters'] ?? [];
+        $arguments = array_intersect_key($request->getVars(), $parameters);
+        foreach ($arguments as $name => $value) {
+            $filter = match (current(array_diff((array) ($parameters[$name]['type'] ?? 'string'), ['null']))) {
+                'integer' => FILTER_VALIDATE_INT,
+                'number' => FILTER_VALIDATE_FLOAT,
+                'boolean' => FILTER_VALIDATE_BOOLEAN,
+                default => null,
+            };
+            if ($filter && is_string($value)) {
+                // What isn't one stays as it came, and is refused with the schema's own reason
+                $arguments[$name] = filter_var($value, $filter, FILTER_NULL_ON_FAILURE) ?? $value;
+            }
+        }
+
+        return $arguments;
     }
 }

@@ -3,13 +3,16 @@
 namespace GptActions\Tests;
 
 use GptActions\Controller\MCPController;
-use GptActions\Mcp\Caller;
+use GptActions\Mcp\Grant;
 use GptActions\Model\GPTKey;
 use GptActions\Security\GPTKeyAuthenticator;
 use GptActions\Tests\MCPControllerTest\AdminTool;
 use GptActions\Tests\MCPControllerTest\EchoTool;
 use GptActions\Tests\MCPControllerTest\UndeclaredTool;
+use GptActions\Tests\MCPControllerTest\WriteTool;
 use GptActions\Util\GPTActionRegistry;
+use PHPUnit\Framework\Attributes\DataProvider;
+use SilverStripe\Control\Director;
 use SilverStripe\Control\HTTPResponse;
 use SilverStripe\Core\Config\Config;
 use SilverStripe\Dev\FunctionalTest;
@@ -27,7 +30,13 @@ class MCPControllerTest extends FunctionalTest
             'Echo' => EchoTool::class,
             'AdminOnly' => AdminTool::class,
             'Undeclared' => UndeclaredTool::class,
+            'Change' => WriteTool::class,
+            'AdminChange' => WriteTool::class,
         ]);
+        Config::modify()->set(GPTActionRegistry::class, 'admin_only', ['AdminChange']);
+        // The site's own line of configuration, ahead of the CMS's catch-all
+        Config::modify()->set(Director::class, 'rules', ['mcp//$Action' => MCPController::class] + Director::config()->get('rules'));
+        WriteTool::$runs = 0;
         Config::modify()->set(MCPController::class, 'server_name', 'stamps');
         Config::modify()->set(MCPController::class, 'server_title', 'Stamp collectors');
         Config::modify()->set(MCPController::class, 'instructions', 'A site about stamps.');
@@ -45,10 +54,16 @@ class MCPControllerTest extends FunctionalTest
 
     private function send(?string $key, string $method, array $params = [], string $url = 'mcp', array $headers = []): HTTPResponse
     {
+        return $this->postRaw($url, $key, json_encode(['jsonrpc' => '2.0', 'id' => 7, 'method' => $method, 'params' => (object) $params]), $headers);
+    }
+
+    private function postRaw(string $url, ?string $key, string $body, array $headers = []): HTTPResponse
+    {
         return $this->mainSession->sendRequest('POST', $url, [], array_filter($headers + [
             'Content-Type' => 'application/json',
+            'Accept' => 'application/json, text/event-stream',
             'Authorization' => $key ? "Bearer $key" : null,
-        ]), null, json_encode(['jsonrpc' => '2.0', 'id' => 7, 'method' => $method, 'params' => $params]));
+        ]), null, $body);
     }
 
     private function rpc(?string $key, string $method, array $params = [], string $url = 'mcp'): array
@@ -61,23 +76,35 @@ class MCPControllerTest extends FunctionalTest
         return array_column($this->rpc($key, 'tools/list')['result']['tools'], 'name');
     }
 
+    private function tool(?string $key, string $name, array $arguments = []): array
+    {
+        return $this->rpc($key, 'tools/call', ['name' => $name, 'arguments' => (object) $arguments]);
+    }
+
+    private const START = ['protocolVersion' => '2025-11-25', 'clientInfo' => ['name' => 'test', 'version' => '1']];
+
     public function testEveryRequestNeedsAKey(): void
     {
         $this->key('off', null, ['IsActive' => false]);
         $this->key('old', null, ['ExpiresAt' => '2001-01-01 00:00:00']);
+        // Whoever is signed in to the site in this browser lends the request nothing
+        $this->logInWithPermission('ADMIN');
         foreach ([null, 'wrong', 'off', 'old'] as $key) {
-            $response = $this->send($key, 'initialize');
+            $response = $this->send($key, 'tools/call', ['name' => 'Change']);
             $this->assertSame(401, $response->getStatusCode(), (string) $key);
             $this->assertNotEmpty($response->getHeader('WWW-Authenticate'));
-            $this->assertSame(7, json_decode($response->getBody(), true)['id']);
         }
-        $this->assertSame(200, $this->send($this->key('new', null, ['ExpiresAt' => '2999-01-01 00:00:00']), 'initialize')->getStatusCode());
+        $this->assertSame(0, WriteTool::$runs);
+        $key = $this->key('new', null, ['ExpiresAt' => '2999-01-01 00:00:00']);
+        $this->assertSame(200, $this->send($key, 'tools/list')->getStatusCode());
+        $this->assertNull($this->tool($key, 'Echo', ['Text' => 'x'])['result']['structuredContent']['Member']);
+        $this->assertSame(['Echo'], $this->names($key));
     }
 
     public function testTheSiteSaysWhoItIsByConfiguration(): void
     {
         foreach (['mcp', 'mcp/call'] as $url) {
-            $result = $this->rpc($this->key("k-$url"), 'initialize', [], $url)['result'];
+            $result = $this->rpc($this->key("k-$url"), 'initialize', self::START + ['capabilities' => (object) []], $url)['result'];
             $this->assertSame('stamps', $result['serverInfo']['name']);
             $this->assertSame('Stamp collectors', $result['serverInfo']['title']);
             $this->assertSame('A site about stamps.', $result['instructions']);
@@ -92,66 +119,153 @@ class MCPControllerTest extends FunctionalTest
         $this->assertSame(200, $this->send(null, 'ping', [], "mcp/call?key=$key")->getStatusCode());
     }
 
-    public function testLevels(): void
+    /** @return array[] the key's owner, its access, whether it acts as its owner, and every tool it has */
+    public static function provideLevels(): array
     {
-        $admin = $this->key('admin', 'ADMIN');
-        $editor = $this->key('editor', 'CMS_ACCESS_CMSMain');
+        return [
+            'a read key' => [null, 'Read', true, ['Echo']],
+            'a key made without saying' => [null, null, true, ['Echo']],
+            'a write key of no one' => [null, 'Write', true, ['Echo', 'Undeclared', 'Change']],
+            'an editor who may read' => ['CMS_ACCESS_CMSMain', 'Read', true, ['Echo']],
+            'an editor who may write' => ['CMS_ACCESS_CMSMain', 'Write', true, ['Echo', 'Undeclared', 'Change']],
+            'an administrator who may read' => ['ADMIN', 'Read', true, ['Echo', 'AdminOnly']],
+            'an administrator who may write' => ['ADMIN', 'Write', true, ['Echo', 'AdminOnly', 'Undeclared', 'Change', 'AdminChange']],
+            'an administrator\'s key that acts as no one' => ['ADMIN', 'Write', false, ['Echo', 'Undeclared', 'Change']],
+        ];
+    }
 
-        // A key acts as no one unless the site says otherwise, so not even an administrator's key has their tools
-        $this->assertSame(['Echo', 'Undeclared'], $this->names($admin));
-        $this->assertSame(-32602, $this->rpc($admin, 'tools/call', ['name' => 'AdminOnly'])['error']['code']);
-        $this->assertNull($this->rpc($admin, 'tools/call', ['name' => 'Echo', 'arguments' => ['Text' => 'x']])['result']['structuredContent']['Member']);
+    #[DataProvider('provideLevels')]
+    public function testLevels(?string $permission, ?string $access, bool $asOwner, array $expected): void
+    {
+        Config::modify()->set(GPTKeyAuthenticator::class, 'run_as_key_owner', $asOwner);
+        $key = $this->key('k', $permission, $access ? ['Access' => $access] : []);
 
-        Config::modify()->set(GPTKeyAuthenticator::class, 'run_as_key_owner', true);
-        $this->assertSame(['Echo', 'AdminOnly', 'Undeclared'], $this->names($admin));
-        $this->assertSame('done', $this->rpc($admin, 'tools/call', ['name' => 'AdminOnly'])['result']['content'][0]['text']);
-        $this->assertSame(['Echo', 'Undeclared'], $this->names($editor));
-        $this->assertSame(-32602, $this->rpc($editor, 'tools/call', ['name' => 'AdminOnly'])['error']['code']);
-        $this->assertNotNull($this->rpc($editor, 'tools/call', ['name' => 'Echo', 'arguments' => ['Text' => 'x']])['result']['structuredContent']['Member']);
-
-        // The site may keep any tool for administrators, and the public list never has theirs
-        Config::modify()->set(GPTActionRegistry::class, 'admin_only', ['Echo']);
-        $this->assertSame(['Undeclared'], $this->names($editor));
-        $this->assertSame(['Undeclared'], array_column(json_decode($this->get('mcp/manifest')->getBody(), true)['tools'], 'name'));
-
+        $this->assertSame($expected, $this->names($key));
+        foreach (['AdminOnly', 'Undeclared', 'Change', 'AdminChange'] as $name) {
+            $before = WriteTool::$runs;
+            $answer = $this->tool($key, $name);
+            if (in_array($name, $expected, true)) {
+                $this->assertFalse($answer['result']['isError'], $name);
+            } else {
+                $this->assertSame(-32602, $answer['error']['code'], $name);
+                $this->assertSame($before, WriteTool::$runs, $name);
+            }
+        }
         $this->assertNull(Security::getCurrentUser());
-        $this->assertNull(Caller::key());
+        $this->assertNull(Grant::current());
+    }
+
+    public function testEachKeyActsAsItsOwnMember(): void
+    {
+        Config::modify()->set(GPTKeyAuthenticator::class, 'run_as_key_owner', true);
+        $who = fn(string $key) => $this->tool($key, 'Echo', ['Text' => 'x'])['result']['structuredContent']['Member'];
+        $keys = [$this->key('a', 'ADMIN'), $this->key('b', 'CMS_ACCESS_CMSMain'), $this->key('c')];
+        [$a, $b, $c] = array_map($who, $keys);
+        $this->assertNotNull($a);
+        $this->assertNotNull($b);
+        $this->assertNotSame($a, $b);
+        $this->assertNull($c);
+    }
+
+    public function testThePublicListHasNoAdministratorsTools(): void
+    {
+        $tools = json_decode($this->get('mcp/manifest')->getBody(), true)['tools'];
+        $this->assertSame(['Echo', 'Undeclared', 'Change'], array_column($tools, 'name'));
+    }
+
+    public function testTheGetEndpointOnlyReadsWhatAnyoneMay(): void
+    {
+        Config::modify()->set(GPTKeyAuthenticator::class, 'run_as_key_owner', true);
+        $key = $this->key('k', 'ADMIN', ['Access' => 'Write']);
+        $get = fn(string $url) => $this->get($url, null, ['Authorization' => "Bearer $key"]);
+
+        $answer = json_decode($get('gpt/action/Echo?Text=x&Times=3')->getBody(), true)['result'];
+        $this->assertSame(['Text' => 'x', 'Times' => 3, 'Member' => null], $answer);
+        foreach (['AdminOnly', 'Undeclared', 'Change', 'AdminChange'] as $name) {
+            $this->assertSame(404, $get("gpt/action/$name")->getStatusCode(), $name);
+        }
+        $this->assertSame(0, WriteTool::$runs);
+        $this->assertSame(500, $get('gpt/action/Echo?Text=x&Times=99')->getStatusCode());
+        $this->assertStringNotContainsString('secret', $get('gpt/action/Echo?Text=break')->getBody());
+
+        $paths = json_decode($this->get('gpt/openapi')->getBody(), true)['paths'];
+        $this->assertSame(['/gpt/action/Echo'], array_keys($paths));
     }
 
     public function testHintsAndSchema(): void
     {
-        $tools = array_column($this->rpc($this->key('k'), 'tools/list')['result']['tools'], null, 'name');
+        $tools = array_column($this->rpc($this->key('k', null, ['Access' => 'Write']), 'tools/list')['result']['tools'], null, 'name');
         $this->assertTrue($tools['Echo']['annotations']['readOnlyHint']);
-        $this->assertFalse($tools['Undeclared']['annotations']['readOnlyHint'], 'a tool that does not say changes data');
-        $this->assertSame(['Text'], $tools['Echo']['inputSchema']['required']);
-        $this->assertArrayNotHasKey('required', $tools['Echo']['inputSchema']['properties']['Text']);
+        // What a tool doesn't say isn't claimed
+        $this->assertSame(['title' => 'Undeclared', 'readOnlyHint' => false], $tools['Undeclared']['annotations']);
+        $this->assertFalse($tools['Change']['annotations']['destructiveHint']);
+        $this->assertTrue($tools['Change']['annotations']['openWorldHint']);
+
+        $schema = $tools['Echo']['inputSchema'];
+        $this->assertSame(['Text'], $schema['required']);
+        $this->assertArrayNotHasKey('required', $schema['properties']['Text']);
+        $this->assertSame(['City'], $schema['properties']['Place']['required']);
     }
 
-    public function testArgumentsAreCheckedBeforeTheToolRuns(): void
+    public function testArgumentsAreCheckedAgainstTheListedSchema(): void
     {
         $key = $this->key('k');
-        $call = fn(array $args) => $this->rpc($key, 'tools/call', ['name' => 'Echo', 'arguments' => $args])['result'];
-        $this->assertSame(3, $call(['Text' => 'x', 'Times' => '3'])['structuredContent']['Times']);
-        foreach ([[], ['Text' => 5], ['Text' => 'x', 'Times' => 99], ['Text' => 'x', 'Other' => 1]] as $bad) {
-            $this->assertTrue($call($bad)['isError'], json_encode($bad));
+        foreach ([
+            ['Times' => 3], ['Code' => 5], ['Code' => 'AB'], ['Place' => ['City' => 'x', 'Tags' => []]],
+        ] as $good) {
+            $answer = $this->tool($key, 'Echo', ['Text' => 'x'] + $good);
+            $this->assertSame(current($good), $answer['result']['structuredContent'][key($good)] ?? $answer);
         }
-        $this->assertStringContainsString('Other', $call(['Text' => 'x', 'Other' => 1])['content'][0]['text']);
+        foreach ([
+            [], ['Text' => 5], ['Text' => 'x', 'Times' => 99], ['Text' => 'x', 'Other' => 1], ['Text' => 'x', 'Code' => 'ab'],
+            ['Text' => 'x', 'Place' => []], ['Text' => 'x', 'Place' => (object) []], ['Text' => 'x', 'Place' => ['City' => 'x', 'Tags' => ['a' => 'b']]],
+        ] as $bad) {
+            $this->assertSame(-32602, $this->tool($key, 'Echo', $bad)['error']['code'] ?? null, json_encode($bad));
+        }
     }
 
     public function testOnlyWhatIsMeantForPeopleIsTold(): void
     {
         $key = $this->key('k');
-        $say = fn(string $text) => $this->rpc($key, 'tools/call', ['name' => 'Echo', 'arguments' => ['Text' => $text]])['result'];
-        $this->assertSame('You may not see this record.', $say('refuse')['content'][0]['text']);
-        $this->assertSame('The tool failed.', $say('break')['content'][0]['text']);
+        foreach ([
+            'refuse' => 'You may not see this record.',
+            'break' => 'The tool failed.',
+            'bytes' => 'The result could not be encoded.',
+        ] as $text => $said) {
+            $result = $this->tool($key, 'Echo', ['Text' => $text])['result'];
+            $this->assertTrue($result['isError'], $text);
+            $this->assertSame($said, $result['content'][0]['text']);
+        }
+    }
+
+    public function testBothErasOfTheProtocol(): void
+    {
+        $key = $this->key('k');
+        $meta = ['_meta' => [
+            'io.modelcontextprotocol/protocolVersion' => '2026-07-28',
+            'io.modelcontextprotocol/clientInfo' => ['name' => 'test', 'version' => '1'],
+            'io.modelcontextprotocol/clientCapabilities' => (object) [],
+        ]];
+        $new = fn(string $method, array $params = [], array $headers = []) => json_decode($this->send($key, $method, $params + $meta, 'mcp', $headers + [
+            'MCP-Protocol-Version' => '2026-07-28',
+            'Mcp-Method' => $method,
+        ])->getBody(), true);
+        $this->assertArrayHasKey('result', $new('server/discover'));
+        $this->assertSame(['Echo'], array_column($new('tools/list')['result']['tools'], 'name'));
+        $this->assertArrayHasKey('error', $new('tools/call', ['name' => 'Change'], ['Mcp-Name' => 'Change']));
+        $this->assertSame(0, WriteTool::$runs);
+        $this->assertSame('2025-06-18', $this->rpc($key, 'initialize', ['protocolVersion' => '2025-06-18', 'capabilities' => (object) []] + self::START)['result']['protocolVersion']);
     }
 
     public function testRefusesWhatIsNotAnMcpRequest(): void
     {
         $key = $this->key('k');
-        $this->assertSame(405, $this->get('mcp')->getStatusCode());
-        $this->assertSame(415, $this->send($key, 'ping', [], 'mcp', ['Content-Type' => 'text/plain'])->getStatusCode());
-        $this->assertSame(403, $this->send($key, 'ping', [], 'mcp', ['Origin' => 'https://evil.example', 'Host' => 'stamps.example'])->getStatusCode());
+        $this->assertSame(405, $this->get('mcp', null, ['Authorization' => "Bearer $key"])->getStatusCode());
+        $this->assertSame(403, $this->send($key, 'ping', [], 'mcp', ['Origin' => 'https://evil.example'])->getStatusCode());
+        $this->assertSame(200, $this->send($key, 'ping', [], 'mcp', ['Origin' => Director::protocolAndHost()])->getStatusCode());
+        foreach (['', '{', '[]', '[{"jsonrpc":"2.0","id":1,"method":"ping"}]', str_repeat('[', 5000) . str_repeat(']', 5000)] as $bad) {
+            $this->assertSame(400, $this->postRaw('mcp', $key, $bad)->getStatusCode(), substr($bad, 0, 60));
+        }
         Config::modify()->set(MCPController::class, 'max_body_bytes', 20);
         $this->assertSame(413, $this->send($key, 'ping')->getStatusCode());
     }

@@ -2,11 +2,12 @@
 
 namespace GptActions\Security;
 
+use GptActions\Mcp\Grant;
 use GptActions\Model\GPTKey;
 
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Core\Config\Configurable;
-use SilverStripe\Security\Member;
+use SilverStripe\Core\Injector\Injectable;
 use SilverStripe\Security\Security;
 
 /**
@@ -18,6 +19,7 @@ use SilverStripe\Security\Security;
 class GPTKeyAuthenticator {
 
     use Configurable;
+    use Injectable;
 
     /**
      * @config
@@ -78,10 +80,17 @@ class GPTKeyAuthenticator {
         return $key && $key->isValid() ? $key : null;
     }
 
-    /** The member an MCP call made with this key acts as: its owner with `run_as_key_owner`, else no one */
-    public static function memberFor(GPTKey $key): ?Member {
+    /**
+     * What an MCP request may do, by the key it carries, or null when it carries no valid one. It acts for the key's owner
+     * with `run_as_key_owner`, else for no one. For another kind of credential, replace this class through the Injector.
+     */
+    public function grantFor(HTTPRequest $request): ?Grant {
+        $key = static::keyFor($request);
+        if (!$key) {
+            return null;
+        }
         $owner = static::config()->get('run_as_key_owner') ? $key->Owner() : null;
 
-        return $owner && $owner->exists() ? $owner : null;
+        return new Grant($owner && $owner->exists() ? $owner : null, $key->Access === 'Write', $key);
     }
 }

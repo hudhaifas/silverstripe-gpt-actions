@@ -3,6 +3,8 @@
 namespace GptActions\Util;
 
 use Exception;
+use GptActions\Mcp\Grant;
+use GptActions\Mcp\RegisteredTool;
 use SilverStripe\Core\Config\Config;
 
 /**
@@ -32,7 +34,25 @@ class GPTActionRegistry {
     }
 
     /**
-     * Executes a registered action by its method name, passing given parameters.
+     * The tools a request may be given, by name: the one place where the levels are applied. Whatever answers a request
+     * lists and runs these only.
+     *
+     * @return RegisteredTool[]
+     */
+    public static function toolsFor(Grant $grant): array {
+        $tools = [];
+        foreach (self::manifest() as $tool) {
+            if ($grant->allows($tool)) {
+                $tools[$tool['name']] = new RegisteredTool($tool);
+            }
+        }
+
+        return $tools;
+    }
+
+    /**
+     * Executes a registered action by its method name, passing given parameters. It checks nothing: a request goes through
+     * toolsFor().
      *
      * @param string $method  The action method name (e.g., "SearchPeople").
      * @param array  $params  Parameters to pass to the action's run method.

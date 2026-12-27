@@ -20,10 +20,11 @@ abstract class Tool
      *   name         as registered
      *   description  what it does and answers, for the assistant to choose by
      *   title        the name people see; made from the name when left out
-     *   readOnly     true: only reads. Anything else, or left out, is a tool that changes data
+     *   readOnly     true: only reads. Anything else, or left out, is a tool that changes data: only a key that may write has it
      *   admin        true: listed and run only for an administrator
      *   destructive  true: overwrites or removes what was there
      *   idempotent   true: the same call again changes nothing more
+     *   openWorld    true: reaches out of the site (sends an email, asks another service); false: it doesn't
      *   parameters   name => JSON Schema of the value, with 'required' => true on the ones it needs
      */
     abstract public static function describe(): array;

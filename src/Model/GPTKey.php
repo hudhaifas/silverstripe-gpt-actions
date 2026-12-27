@@ -5,6 +5,7 @@ namespace GptActions\Model;
 use SilverStripe\Control\Controller;
 use SilverStripe\Forms\CheckboxField;
 use SilverStripe\Forms\DatetimeField;
+use SilverStripe\Forms\DropdownField;
 use SilverStripe\Forms\FieldList;
 use SilverStripe\Forms\ReadonlyField;
 use SilverStripe\Forms\TextField;
@@ -34,6 +35,7 @@ class GPTKey extends DataObject {
         'KeyHash' => 'Varchar(64)',
         'KeyPrefix' => 'Varchar(8)',
         'IsActive' => 'Boolean',
+        'Access' => "Enum('Read,Write','Read')", // over MCP: a Read key is never given a tool that changes data
         'ExpiresAt' => 'Datetime'
     ];
 
@@ -53,6 +55,7 @@ class GPTKey extends DataObject {
         'Title' => 'Title',
         'KeyPrefix' => 'Key starts with',
         'IsActive' => 'Active?',
+        'Access' => 'Access',
         'ExpiresAt' => 'Expires At',
         'Owner.Name' => 'Owner'
     ];
@@ -143,6 +146,12 @@ class GPTKey extends DataObject {
         }
         $fields->replaceField('IsActive',
             CheckboxField::create('IsActive', _t('GptActions.IS_ACTIVE_LABEL', 'Is Active'))
+        );
+        $fields->replaceField('Access',
+            DropdownField::create('Access', _t('GptActions.ACCESS_LABEL', 'Access'), [
+                'Read' => _t('GptActions.ACCESS_READ', 'Read only'),
+                'Write' => _t('GptActions.ACCESS_WRITE', 'Read and change'),
+            ])
         );
         $fields->replaceField('ExpiresAt',
             DatetimeField::create('ExpiresAt', _t('GptActions.EXPIRES_AT_LABEL', 'Expires At'))->setHTML5(true)

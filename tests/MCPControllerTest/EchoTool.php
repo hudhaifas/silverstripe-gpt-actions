@@ -19,6 +19,11 @@ class EchoTool extends Tool implements TestOnly
             'parameters' => [
                 'Text' => ['type' => 'string', 'required' => true],
                 'Times' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5],
+                'Code' => ['type' => ['integer', 'string'], 'pattern' => '^[A-Z]+$'],
+                'Place' => ['type' => 'object', 'properties' => [
+                    'City' => ['type' => 'string', 'required' => true],
+                    'Tags' => ['type' => 'array', 'items' => ['type' => 'string']],
+                ]],
             ],
         ];
     }
@@ -27,6 +32,7 @@ class EchoTool extends Tool implements TestOnly
     {
         return match ($params['Text']) {
             'refuse' => throw new ToolException('You may not see this record.'),
+            'bytes' => "\xB1\x31",
             'break' => throw new RuntimeException('https://secret.example/path'),
             default => $params + ['Member' => Security::getCurrentUser()?->ID],
         };
