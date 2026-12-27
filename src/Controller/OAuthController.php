@@ -118,7 +118,7 @@ class OAuthController extends Controller
             // The address it was asked about: /mcp, or /mcp/call
             'resource' => self::issuer() . '/' . ($path === 'mcp/call' ? $path : 'mcp'),
             'authorization_servers' => [self::issuer()],
-            'scopes_supported' => ['read', 'write'],
+            'scopes_supported' => self::scopes(),
             'bearer_methods_supported' => ['header'],
             'resource_name' => MCPController::config()->get('server_title'),
         ]);
@@ -134,7 +134,7 @@ class OAuthController extends Controller
             'token_endpoint' => $at . 'token',
             'registration_endpoint' => $at . 'register',
             'revocation_endpoint' => $at . 'revoke',
-            'scopes_supported' => ['read', 'write'],
+            'scopes_supported' => self::scopes(),
             'response_types_supported' => ['code'],
             'grant_types_supported' => ['authorization_code', 'refresh_token'],
             'code_challenge_methods_supported' => ['S256'],
@@ -406,6 +406,11 @@ class OAuthController extends Controller
     private function isOurs(string $resource): bool
     {
         return in_array(rtrim($resource, '/'), ['', self::issuer() . '/mcp', self::issuer() . '/mcp/call'], true);
+    }
+
+    private static function scopes(): array
+    {
+        return in_array('Write', self::config()->get('access'), true) ? ['read', 'write'] : ['read'];
     }
 
     private static function in(int $seconds): string

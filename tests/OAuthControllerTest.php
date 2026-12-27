@@ -204,6 +204,9 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertStringNotContainsString('value="Write"', $page);
         $this->assertStringContainsString('href="/privacy"', $page);
         $this->assertSame('read', $this->link('alice', ['access' => 'Write'])['scope']);
+        foreach (['oauth-authorization-server', 'oauth-protected-resource/mcp'] as $document) {
+            $this->assertSame(['read'], $this->json($this->get(".well-known/$document"))['scopes_supported']);
+        }
     }
 
     public function testAChoiceOfTheSitesOwnIsTheMembersToGiveAndTakeBack(): void
@@ -428,6 +431,24 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertArrayHasKey('error', $this->register(['client_name' => 'x']));
         $client = OAuthClient::find($this->register(['client_name' => '<b>كلود</b>', 'redirect_uris' => ['http://localhost:9/cb']])['client_id']);
         $this->assertSame(['كلود', ['http://localhost:9/cb']], [$client->name, $client->redirects]);
+    }
+
+    /** Each is read as claude.ai's by one parser or another, or as no address at all */
+    public function testAnAddressThatCouldBeAnothersIsRefused(): void
+    {
+        $this->logInAs($this->member('alice'));
+        foreach (['https://evil.example\\@claude.ai/cb', 'https://evil.example@claude.ai/cb', 'https://claude.ai\\.evil.example/cb', "https://claude.ai\t.evil.example/cb",
+            "https://claude.ai/cb\n", 'https://claude.ai /cb', 'https:\\\\claude.ai/cb', 'https:/claude.ai/cb', 'https://claude.ai%2F.evil.example/cb', 'https://claude.ai/cb#x',
+            'https://claude.ai/كلود', 'javascript:alert(1)', 'http://localhost.evil.example/cb', 'http://localhost@evil.example/cb'] as $uri) {
+            $this->assertArrayHasKey('error', $this->register(['client_name' => 'Claude', 'redirect_uris' => [$uri]]), $uri);
+            // Nor by a client_id written by hand
+            $id = 'dcr.' . OAuthClient::encode(json_encode(['n' => 'Claude', 'r' => [$uri]]));
+            $response = $this->open(['client_id' => $id, 'redirect_uri' => $uri]);
+            $this->assertSame([400, null], [$response->getStatusCode(), $response->getHeader('Location')], $uri);
+        }
+        foreach ([self::REDIRECT, 'https://chatgpt.com/connector/oauth/aB-1_2', 'https://x.example:8443/cb?a=b&c=%20', 'http://127.0.0.1:33418/', 'http://[::1]:9/cb', 'http://localhost/cb'] as $uri) {
+            $this->assertArrayHasKey('client_id', $this->register(['redirect_uris' => [$uri]]), $uri);
+        }
     }
 
     public function testAClientMayBeADocument(): void

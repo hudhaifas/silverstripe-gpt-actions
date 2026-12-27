@@ -26,7 +26,7 @@ class OAuthClient
     /** @throws InvalidArgumentException when it can't be one, with the reason */
     private function __construct(public readonly string $name, public readonly array $redirects)
     {
-        if (!$redirects || count($redirects) > 20 || array_filter($redirects, fn($uri) => !self::isRedirect($uri))) {
+        if (!$redirects || count($redirects) > 20 || array_filter($redirects, fn($uri) => !self::isAddress($uri))) {
             throw new InvalidArgumentException('redirect_uris must list 1 to 20 https addresses, or http on localhost.');
         }
     }
@@ -42,8 +42,7 @@ class OAuthClient
 
             return self::from($said['n'] ?? null, $said['r'] ?? null);
         }
-        $url = parse_url($id) ?: [];
-        if (($url['scheme'] ?? '') !== 'https' || trim($url['path'] ?? '', '/') === '' || array_intersect_key($url, ['fragment' => 1, 'user' => 1, 'pass' => 1])) {
+        if (!self::isAddress($id) || !str_starts_with($id, 'https:') || trim((string) parse_url($id, PHP_URL_PATH), '/') === '') {
             throw new InvalidArgumentException('The application is not registered.');
         }
         $said = self::fetch($id);
@@ -51,7 +50,7 @@ class OAuthClient
             throw new InvalidArgumentException('The application\'s document could not be read, or doesn\'t name its own address as client_id.');
         }
 
-        return self::from($said['client_name'] ?? null, $said['redirect_uris'] ?? null, $url['host']);
+        return self::from($said['client_name'] ?? null, $said['redirect_uris'] ?? null, parse_url($id, PHP_URL_HOST));
     }
 
     /**
@@ -90,14 +89,15 @@ class OAuthClient
         return new self(mb_substr($name !== '' ? $name : $unnamed, 0, 80), is_array($redirects) ? array_values($redirects) : []);
     }
 
-    /** https, or http to the member's own computer for a desktop application */
-    private static function isRedirect(mixed $uri): bool
+    /**
+     * https, or http to the member's own computer for a desktop application. Spelled out rather than given to parse_url(),
+     * which takes "https://evil.example\@claude.ai/" for claude.ai's while a browser goes to evil.example.
+     */
+    private static function isAddress(mixed $uri): bool
     {
-        $url = is_string($uri) && strlen($uri) <= 2000 ? parse_url($uri) : false;
-
-        return $url && !empty($url['host']) && !isset($url['fragment']) && (
-            ($url['scheme'] ?? '') === 'https'
-            || (($url['scheme'] ?? '') === 'http' && in_array($url['host'], ['localhost', '127.0.0.1', '[::1]'], true))
+        return is_string($uri) && strlen($uri) <= 2000 && preg_match(
+            '~^(https://[\w.-]+|http://(localhost|127\.0\.0\.1|\[::1]))(:\d+)?([/?][\w.\~:/?\[\]@!$&\'()*+,;=%-]*)?$~D',
+            $uri
         );
     }
 
