@@ -196,14 +196,16 @@ class OAuthControllerTest extends FunctionalTest
 
     public function testTheSiteDecidesWhatIsOffered(): void
     {
-        Config::modify()->set(OAuthController::class, 'access', ['Read']);
+        Config::modify()->set(OAuthController::class, 'allow_write', false);
         Config::modify()->set(OAuthController::class, 'policy_link', '/privacy');
         $this->logInAs($this->member('alice'));
         $page = $this->open()->getBody();
         $this->assertStringContainsString('value="Read" checked', $page);
         $this->assertStringNotContainsString('value="Write"', $page);
         $this->assertStringContainsString('href="/privacy"', $page);
-        $this->assertSame('read', $this->link('alice', ['access' => 'Write'])['scope']);
+        $tokens = $this->link('alice', ['access' => 'Write']);
+        $this->assertSame('read', $tokens['scope']);
+        $this->assertSame(-32602, $this->tool($tokens['access_token'], 'Change')['error']['code']);
         foreach (['oauth-authorization-server', 'oauth-protected-resource/mcp'] as $document) {
             $this->assertSame(['read'], $this->json($this->get(".well-known/$document"))['scopes_supported']);
         }

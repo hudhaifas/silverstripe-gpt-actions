@@ -138,7 +138,7 @@ say:
 
 ```yaml
 GptActions\Controller\OAuthController:
-  access: ['Read', 'Write']           # what a member may allow; ['Read'] for a site that only reads
+  allow_write: true                   # false: a member may only let an assistant read
   policy_link: '/privacy'
   consent_options: ['MayMeasure']     # your own choices: tracking, cookies, anything
 GptActions\Model\GPTKey:

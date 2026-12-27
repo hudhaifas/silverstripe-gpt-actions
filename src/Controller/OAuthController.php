@@ -46,8 +46,8 @@ use Throwable;
  */
 class OAuthController extends Controller
 {
-    /** @config What a member may allow: Read, Write, or both for them to choose from */
-    private static $access = ['Read', 'Write'];
+    /** @config Whether a member may let an assistant change data, or only read. The choice is theirs, and reading is first */
+    private static $allow_write = true;
 
     /**
      * @config The site's own choices, each a Boolean column it adds to GPTKey, such as being measured or its cookies. Unticked
@@ -189,7 +189,7 @@ class OAuthController extends Controller
             return $back(['error' => 'invalid_target']);
         }
 
-        $levels = self::config()->get('access');
+        $levels = self::config()->get('allow_write') ? ['Read', 'Write'] : ['Read'];
         if (!$request->isPOST()) {
             $host = (string) parse_url($redirect, PHP_URL_HOST);
 
@@ -410,7 +410,7 @@ class OAuthController extends Controller
 
     private static function scopes(): array
     {
-        return in_array('Write', self::config()->get('access'), true) ? ['read', 'write'] : ['read'];
+        return self::config()->get('allow_write') ? ['read', 'write'] : ['read'];
     }
 
     private static function in(int $seconds): string
