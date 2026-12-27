@@ -1,19 +1,17 @@
 # SilverStripe GPT Actions Module
 
-_Expose your custom server-side logic to GPTs and AI clients via secure, structured endpoints._
+_An MCP server for your SilverStripe site: ChatGPT, Claude and other assistants call the tools you give them._
 
-The **silverstripe-gpt-actions** module allows you to define and expose server-side actions through a secure HTTP interface for integration with custom GPTs (ChatGPT plugins) or other AI tools.
+The module has the endpoint, the protocol, the keys and the access levels, and knows nothing of what your site is about. You
+write the tools, and a few lines of configuration.
 
-It supports:
+* An MCP server at `/mcp` ([Model Context Protocol](https://modelcontextprotocol.io), Streamable HTTP)
+* A base class for tools, with their arguments checked before they run
+* Levels: read only, changes data, administrators only
+* Keys managed in the CMS, which can expire
+* The older GET endpoints with an OpenAPI schema (`/gpt/openapi`) for a custom GPT
 
-* Custom GET endpoints per action
-* OpenAPI schema generation (`/gpt/openapi`) for easy GPT integration
-* Secure access using expirable API keys
-* CMS management of API keys
-* Google Analytics 4 (GA4) usage tracking (optional)
-* Developer-friendly action registration and manifest system
-
-> ✅ Requires SilverStripe 4.10+ or 5.x
+> ✅ Requires SilverStripe 6 and PHP 8.3
 
 ---
 
@@ -42,60 +40,84 @@ This module is ideal for:
 
 ---
 
-## 🧩 Defining Actions
+## 🧩 Writing a tool
 
-Create a PHP class implementing a `run()` static function and a `describe()` static method:
+Extend `GptActions\Mcp\Tool`, whose comments list everything `describe()` may say:
 
 ```php
-namespace MyApp\GPTActions;
+use GptActions\Mcp\Tool;
+use GptActions\Mcp\ToolException;
 
-use Exception;
-
-class GetEntityByIDAction {
-    public static function run(array $parameters) {
-        if (!isset($parameters['EntityID'])) {
-            throw new Exception("Missing parameter: EntityID");
-        }
-        
-        $entity = MyEntity::get_by_id($parameters['EntityID']);
-
+class GetStampTool extends Tool
+{
+    public static function describe(): array
+    {
         return [
-            'ID' => $entity->ID,
-            'Name' => $entity->Name,
-            'Details' => $entity->Details
+            'name' => 'GetStamp',
+            'readOnly' => true,
+            'description' => 'One stamp of the collection, with its year and country.',
+            'parameters' => [
+                'ID' => ['type' => 'integer', 'required' => true, 'minimum' => 1],
+            ],
         ];
     }
 
-    public static function describe(): array {
-        return [
-            'name' => 'GetEntityByID',
-            'description' => 'Retrieve an entity by its unique ID.',
-            'parameters' => [
-                'EntityID' => [
-                    'type' => 'integer',
-                    'required' => true,
-                    'description' => 'The numeric ID of the entity'
-                ],
-            ],
-        ];
+    public static function run(array $params)
+    {
+        $stamp = Stamp::get()->byID($params['ID']);
+        if (!$stamp || !$stamp->canView()) {
+            throw new ToolException('No such stamp, or you may not see it.');
+        }
+
+        return ['ID' => $stamp->ID, 'Title' => $stamp->Title, 'Year' => $stamp->Year];
     }
 }
 ```
 
-> The `describe()` method is used to auto-generate OpenAPI documentation.
-
----
-
-## ⚙️ Registering Actions
-
-Register actions in your YAML config (e.g., `app/_config/gpt-actions.yml`):
+Register it, in the module or site the tool belongs to:
 
 ```yaml
 GptActions\Util\GPTActionRegistry:
   available_actions:
-    GetEntityByID: MyApp\GPTActions\GetEntityByIDAction
-    SearchEntities: MyApp\GPTActions\SearchEntitiesAction
+    GetStamp: GetStampTool
 ```
+
+### Who may do what
+
+Access is checked in two places:
+
+1. **The server, by the tool's level.** `'readOnly' => true` only reads. Anything else is listed as a tool that changes data, so
+   the assistant can ask first. `'admin' => true` is listed and run only for an administrator. A site can keep more tools for
+   administrators with `GPTActionRegistry.admin_only`, a list of names.
+2. **The tool, for the record it was asked for**, with `canView()` and `canEdit()`.
+
+The server also checks the arguments against `parameters` before `run()`. The person is told the text of a `ToolException`, a plain
+`Exception` or a validation error; any other failure is only "The tool failed."
+
+---
+
+## 🔌 The MCP server
+
+* `POST /mcp` (or `/mcp/call`): the address to give the assistant, with a key as a Bearer token
+* `GET /mcp/manifest`: the public list of tools, without the administrators' ones
+
+```yaml
+GptActions\Controller\MCPController:
+  server_name: 'stamps'
+  server_title: 'Stamp collectors'
+  instructions: 'A catalogue of stamps. Titles are in the language of the country.'
+  server_icons:
+    - { src: 'themes/mine/images/icon.png', mimeType: 'image/png', sizes: ['512x512'] }
+```
+
+A call acts as no one, so tools see what any visitor sees. To act as the key's owner, with all their rights:
+
+```yaml
+GptActions\Security\GPTKeyAuthenticator:
+  run_as_key_owner: true
+```
+
+An extension of `MCPController` may implement `onAfterMcpRequest()` to measure use.
 
 ---
 
@@ -125,7 +147,7 @@ Each key:
 * Is a 64-character token, shown once when the key is created. Only a hash is stored, so a lost key is replaced, not recovered
 * Can be linked to a `Member`
 * Can expire and/or be deactivated
-* Inherits the same **permissions and access scope as the linked `Member`**
+* Acts as an anonymous visitor, or over MCP as its owner with `run_as_key_owner`
 
 **Authentication Methods**:
 
@@ -141,17 +163,17 @@ GptActions\Security\GPTKeyAuthenticator:
 
 ## 🛡️ Request Authentication
 
-The module uses the `GPTAuthenticator` class to validate incoming requests.
+The module uses the `GPTKeyAuthenticator` class to validate incoming requests.
 
-Internally, each request to `/gpt/*` is authenticated via the controller’s `init()` method:
+Each call to `/gpt/action/*` is authenticated first:
 
 ```php
-if (!GPTAuthenticator::authenticate($this->getRequest())) {
+if (!GPTKeyAuthenticator::authenticate($this->getRequest())) {
     return $this->httpError(401, 'Unauthorized GPT access');
 }
 ```
 
-You may reuse the `GPTAuthenticator::authenticate()` method anywhere in your project.
+You may reuse the `GPTKeyAuthenticator::authenticate()` method anywhere in your project.
 
 ---
 

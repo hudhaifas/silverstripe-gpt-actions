@@ -6,6 +6,7 @@ use GptActions\Model\GPTKey;
 
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\Core\Config\Configurable;
+use SilverStripe\Security\Member;
 use SilverStripe\Security\Security;
 
 /**
@@ -26,43 +27,61 @@ class GPTKeyAuthenticator {
     private static $allow_query_key = false;
 
     /**
-     * Validates the API key from the given request.
-     *
-     * Accepts a Bearer token (`Authorization: Bearer <token>`). A key in the query string would end up in access
-     * logs and Referer headers, so `?key=` is read only when `allow_query_key` is turned on.
-     *
-     * If valid, optionally sets the authenticated Member via SilverStripe's Security::setCurrentUser().
+     * @config
+     * Whether an MCP call made with a key acts as the key's owner, with all the owner's rights. Off by default: the key
+     * says who may call, and its tools read what any visitor may. Turn it on where the tools need a member (a blog's
+     * author), and give the key to a member who has only the rights they need.
+     */
+    private static $run_as_key_owner = false;
+
+    /**
+     * Validates the API key from the given request, and makes its owner, if any, the current user.
      *
      * @param HTTPRequest $request
      * @return bool True if authentication succeeds; false otherwise.
      */
     public static function authenticate(HTTPRequest $request): bool {
+        $key = static::keyFor($request);
+
+        if ($key && $key->Owner()->exists()) {
+            Security::setCurrentUser($key->Owner());
+        }
+
+        return (bool) $key;
+    }
+
+    /**
+     * The valid key the request carries, or null.
+     *
+     * Accepts a Bearer token (`Authorization: Bearer <token>`). A key in the query string would end up in access
+     * logs and Referer headers, so `?key=` is read only when `allow_query_key` is turned on.
+     */
+    public static function keyFor(HTTPRequest $request): ?GPTKey {
         $authHeader = $request->getHeader('Authorization');
         $token = null;
 
-        // Extract token from Authorization header
         if ($authHeader && str_starts_with($authHeader, 'Bearer ')) {
             $token = trim(substr($authHeader, 7));
         } elseif (static::config()->get('allow_query_key')) {
-            $token = trim((string) $request->getVar('key'));
+            $token = $request->getVar('key');
         }
 
-if ($token) {
-            $key = GPTKey::get()->filter([
-                'KeyHash' => GPTKey::hashKey($token),
-                'IsActive' => true,
-            ])->first();
-
-            if ($key && $key->isValid()) {
-                // Set the current user context if linked
-                if ($key->OwnerID && $key->Owner()) {
-                    Security::setCurrentUser($key->Owner());
-                }
-
-                return true;
-            }
+        if (!is_string($token) || $token === '') {
+            return null;
         }
 
-        return false;
+        $key = GPTKey::get()->filter([
+            'KeyHash' => GPTKey::hashKey($token),
+            'IsActive' => true,
+        ])->first();
+
+        return $key && $key->isValid() ? $key : null;
+    }
+
+    /** The member an MCP call made with this key acts as: its owner with `run_as_key_owner`, else no one */
+    public static function memberFor(GPTKey $key): ?Member {
+        $owner = static::config()->get('run_as_key_owner') ? $key->Owner() : null;
+
+        return $owner && $owner->exists() ? $owner : null;
     }
 }
