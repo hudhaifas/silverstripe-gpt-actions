@@ -106,15 +106,16 @@ Access is checked in two places:
    | The tool says | Who has it |
    | --- | --- |
    | `'readOnly' => true` | any valid key |
-   | anything else, or nothing | a key whose Access is "Read and change" |
+   | anything else, or nothing | a key whose Access is Write |
    | `'admin' => true` | as above, and only when the key acts as an administrator (`run_as_key_owner`) |
 
    A read only key never changes data, not even an administrator's. A site can keep more tools for administrators with
    `GPTActionRegistry.admin_only`, a list of names.
 2. **The tool, for the record it was asked for**, with `canView()` and `canEdit()`.
 
-The server also checks the arguments against `parameters`, the same JSON Schema the assistant is given, before `run()`. The person is told the text of a `ToolException`, a plain
-`Exception` or a validation error; any other failure is only "The tool failed."
+The server also checks the arguments against `parameters`, the same JSON Schema the assistant is given, before
+`run()`. The person is told the text of a `ToolException`, a plain `Exception` or a validation error; any other failure is only
+"The tool failed."
 
 ---
 
@@ -142,11 +143,7 @@ GptActions\Security\GPTKeyAuthenticator:
 Such a key stops working when its owner is deleted, and while Silverstripe wouldn't let the owner sign in: locked out after wrong
 passwords, or refused by an extension's `canLogIn()`. A key made without an owner acts as no one.
 
-Set Silverstripe's own `SS_ALLOWED_HOSTS` to your site's addresses, as for any site, so it answers no other host name. Until
-it is set, a request that comes from a browser page is refused; assistants aren't affected.
-
-An extension of `MCPController` may implement `onAfterMcpRequest()` to measure use. For another kind of credential, replace
-`GPTKeyAuthenticator` through the Injector: its `grantFor()` says who a request acts for and whether it may change data.
+An extension of `MCPController` may implement `onAfterMcpRequest()` to measure use.
 
 ### Try it
 
@@ -186,7 +183,7 @@ Each key:
 * Is a 64-character token, shown once when the key is created. Only a hash is stored, so a lost key is replaced, not recovered
 * Can be linked to a `Member`
 * Can expire and/or be deactivated
-* Is read only, unless its Access is set to "Read and change"
+* Is read only, unless its Access is set to Write
 * Acts as an anonymous visitor, or over MCP as its owner with `run_as_key_owner`
 
 **Authentication Methods**:
@@ -198,28 +195,6 @@ Each key:
 GptActions\Security\GPTKeyAuthenticator:
   allow_query_key: true
 ```
-
----
-
-## 🛡️ Request Authentication
-
-The module uses the `GPTKeyAuthenticator` class to validate incoming requests.
-
-To take the same keys in a controller of your own, with the same checks of level and arguments:
-
-```php
-$grant = GPTKeyAuthenticator::singleton()->grantFor($this->getRequest());
-if (!$grant) {
-    return $this->httpError(401);
-}
-$tool = GPTActionRegistry::toolsFor($grant)['GetStamp'] ?? null;
-if (!$tool) {
-    return $this->httpError(403); // not for this key
-}
-$result = $grant->act(fn() => $tool->checkAndRun(['ID' => 1]));
-```
-
-`GPTKeyAuthenticator::authenticate()` is the older way. It knows nothing of levels, and is kept for code that already calls it.
 
 ---
 

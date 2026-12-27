@@ -31,15 +31,14 @@ class Grant
             && (($tool['admin'] ?? false) !== true || ($this->member && Permission::checkMember($this->member, 'ADMIN')));
     }
 
-    /** Runs $callback as this grant's member, or as no one, and puts back who was there before */
+    /** Runs $callback as this grant's member, or as no one */
     public function act(callable $callback): mixed
     {
-        $before = self::$current;
         self::$current = $this;
         try {
             return Member::actAs($this->member, $callback);
         } finally {
-            self::$current = $before;
+            self::$current = null;
         }
     }
 

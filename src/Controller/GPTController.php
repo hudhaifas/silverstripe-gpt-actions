@@ -192,22 +192,13 @@ class GPTController extends Controller {
         }
     }
 
-    /**
-     * The action's own parameters from the query string, where everything is text, in the types they were declared with.
-     */
+    /** The action's own parameters from the query string, where everything is text: what isn't declared as text is read as JSON */
     private function arguments(string $actionName, HTTPRequest $request): array {
         $parameters = GPTActionRegistry::describe($actionName)['parameters'] ?? [];
         $arguments = array_intersect_key($request->getVars(), $parameters);
         foreach ($arguments as $name => $value) {
-            $filter = match (current(array_diff((array) ($parameters[$name]['type'] ?? 'string'), ['null']))) {
-                'integer' => FILTER_VALIDATE_INT,
-                'number' => FILTER_VALIDATE_FLOAT,
-                'boolean' => FILTER_VALIDATE_BOOLEAN,
-                default => null,
-            };
-            if ($filter && is_string($value)) {
-                // What isn't one stays as it came, and is refused with the schema's own reason
-                $arguments[$name] = filter_var($value, $filter, FILTER_NULL_ON_FAILURE) ?? $value;
+            if (is_string($value) && !in_array('string', (array) ($parameters[$name]['type'] ?? 'string'), true)) {
+                $arguments[$name] = json_decode($value, true) ?? $value;
             }
         }
 

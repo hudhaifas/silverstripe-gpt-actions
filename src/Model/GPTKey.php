@@ -5,7 +5,6 @@ namespace GptActions\Model;
 use SilverStripe\Control\Controller;
 use SilverStripe\Forms\CheckboxField;
 use SilverStripe\Forms\DatetimeField;
-use SilverStripe\Forms\DropdownField;
 use SilverStripe\Forms\FieldList;
 use SilverStripe\Forms\ReadonlyField;
 use SilverStripe\Forms\TextField;
@@ -146,12 +145,6 @@ class GPTKey extends DataObject {
         }
         $fields->replaceField('IsActive',
             CheckboxField::create('IsActive', _t('GptActions.IS_ACTIVE_LABEL', 'Is Active'))
-        );
-        $fields->replaceField('Access',
-            DropdownField::create('Access', _t('GptActions.ACCESS_LABEL', 'Access'), [
-                'Read' => _t('GptActions.ACCESS_READ', 'Read only'),
-                'Write' => _t('GptActions.ACCESS_WRITE', 'Read and change'),
-            ])
         );
         $fields->replaceField('ExpiresAt',
             DatetimeField::create('ExpiresAt', _t('GptActions.EXPIRES_AT_LABEL', 'Expires At'))->setHTML5(true)

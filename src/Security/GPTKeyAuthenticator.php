@@ -84,7 +84,7 @@ class GPTKeyAuthenticator {
 
     /**
      * What an MCP request may do, by the key it carries, or null when it carries no valid one. It acts for the key's owner
-     * with `run_as_key_owner`, else, or when it was made without an owner, for no one. For another kind of credential, replace this class through the Injector.
+     * with `run_as_key_owner`, if it has one, else for no one.
      */
     public function grantFor(HTTPRequest $request): ?Grant {
         $key = static::keyFor($request);
